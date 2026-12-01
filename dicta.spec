@@ -40,7 +40,7 @@ in its own directory (Windows resolves them there first).
 Build:  build_exe.bat     (uses .venv\Scripts\python.exe -m PyInstaller)
 """
 import os
-from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
+from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_dynamic_libs
 
 # SPECPATH is provided by PyInstaller: the directory holding this .spec file.
 PROJECT = os.path.abspath(SPECPATH)
@@ -75,6 +75,7 @@ for _pkg in ("_sounddevice_data", "_soundfile_data"):
 
 # --------------------------------------------------------------- hidden imports
 hiddenimports = [
+    "diarizacion",
     "sounddevice", "soundfile",
     "_sounddevice", "_soundfile",
     "_cffi_backend",
@@ -88,6 +89,12 @@ hiddenimports = [
     "webview", "webview.platforms.edgechromium", "webview.platforms.winforms",
     "clr", "clr_loader", "pythonnet",
 ]
+
+# El motor importa de forma diferida su extensión y sus DLL nativas.
+_sherpa_datas, _sherpa_binaries, _sherpa_hiddenimports = collect_all("sherpa_onnx")
+datas += _sherpa_datas
+binaries += _sherpa_binaries
+hiddenimports += _sherpa_hiddenimports
 
 # ---------------------------------------------------------------- analysis
 a = Analysis(

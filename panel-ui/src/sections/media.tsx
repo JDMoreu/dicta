@@ -9,8 +9,9 @@ import { AudioPreview } from "@/components/audio-preview"
 import { EmptyState, PaneHead, Spinner, Tag } from "@/components/app-ui"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { SpeakersBlock } from "@/components/meeting-speakers"
 import { fetchDoc, rpcRaw, uploadFiles, type AppState } from "@/lib/api"
-import { baseName, docStem, fmtSize, fmtTime, stripExt } from "@/lib/format"
+import { baseName, docStem, fmtSize, fmtTime, isDiarizingDoc, stripExt } from "@/lib/format"
 import { deriveMedia, type MediaItem } from "@/lib/media"
 import { useLoadedApp } from "@/lib/store"
 import { cn } from "@/lib/utils"
@@ -376,6 +377,19 @@ function MediaCard({
               {text || t("ui.docLoading")}
             </div>
           )}
+          {item.doc ? (
+            <SpeakersBlock
+              doc={item.doc}
+              diarizing={
+                isDiarizingDoc(state.meeting, item.doc)
+              }
+              onChanged={() => {
+                void fetchDoc(item.doc).then((txt) => {
+                  if (txt !== null) setText(txt)
+                })
+              }}
+            />
+          ) : null}
         </div>
       ) : null}
 

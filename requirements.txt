@@ -1,6 +1,7 @@
 numpy
 sounddevice
 soundfile
+sherpa-onnx==2.0.3
 pystray
 Pillow
 soundcard

@@ -1,6 +1,12 @@
 import type { AppState, EngineOption, Locale, ModelOption } from "./api"
 import { I18N } from "./i18n"
 
+/** El .md `doc` de esa reunión sigue identificando hablantes (lista del backend). */
+export const isDiarizingDoc = (
+  m: { diarizing_docs?: string[] } | null | undefined,
+  doc: string,
+) => !!doc && !!m?.diarizing_docs?.some((d) => baseName(d) === doc)
+
 export const localeOf = (s: AppState): Locale =>
   s.language === "en" ? "en" : "es"
 

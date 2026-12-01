@@ -13,6 +13,29 @@ paquete portable descargable, así que siempre puedes volver a una anterior.
 
 ---
 
+## Sin publicar
+
+**Identificación de hablantes en reuniones y pistas separadas por canal.**
+
+**Qué cambió**
+
+- Al terminar una reunión, Dicta identifica a los participantes del canal remoto
+  (User 1, User 2…) con modelos locales. Es automática y siempre activa.
+- Se guarda una pista por canal (`audios\reunion-<stamp>.pistas.flac`, 16 kHz,
+  sistema a la izquierda y micro a la derecha) para separar «Tú» de «Remotos».
+- **Marcas de tiempo corregidas:** la transcripción se desfasaba unos 69 s por hora.
+- El `.md` de reuniones usa el formato `**Nombre** [hh:mm:ss]: texto`.
+- Renombrar y fusionar hablantes en el bloque Hablantes, con un campo de texto.
+  El `.md` se regenera.
+- «Tu nombre» opcional en Ajustes → Reunión, precargado para la voz del micrófono.
+- Las reuniones de más de 4 horas no se identifican automáticamente; se queda la
+  transcripción con «Tú» y «Remotos».
+- Si el `.md` se editó a mano, el panel avisa antes de regenerarlo, porque
+  regenerar pierde esas ediciones.
+- Nuevas claves de configuración: `meeting_my_name` y `meeting_speaker_ratio`.
+
+---
+
 ## v1.0.1 — 15 de octubre de 2026
 
 **Pegado automático dentro de las terminales.**

@@ -24,6 +24,7 @@ import argparse
 import atexit
 import ctypes
 import faulthandler
+import hashlib
 import re
 import shutil
 import uuid
@@ -904,6 +905,33 @@ def transcribe(audio: np.ndarray, model_path: str, language: str,
     return _transcribe_cpu(audio, model_path, language, prompt)
 
 
+def transcribe_segments(audio: np.ndarray, model_path: str, language: str,
+                        prompt: str = "", engine: str = None):
+    """Como `transcribe`, pero devuelve SEGMENTOS con tiempos (reuniones).
+
+    Lista de ``{"start", "end", "text"}`` (segundos desde el inicio del audio)
+    o ``None`` si no se pueden obtener: motor CPU (whisper-cli -nt no da
+    tiempos) o fallo del servidor GPU. Con ``None`` el llamador cae a
+    `transcribe()`. El dictado NO usa esto.
+    """
+    if audio.size == 0:
+        return []
+    if engine is None:
+        engine = pick_engine(config_get("engine", "auto"))
+    if engine not in ("vulkan", "cuda"):
+        return None
+    segs = _get_server().transcribe_segments(audio, model_path, language,
+                                             prompt, engine)
+    if segs is None:
+        return None
+    out = []
+    for s in segs:
+        text = _clean_text(s.get("text", ""))
+        if text:
+            out.append({"start": s["start"], "end": s["end"], "text": text})
+    return out
+
+
 def _clean_text(text: str) -> str:
     return " ".join(text.split()).strip().strip('" ').strip()
 
@@ -1270,6 +1298,68 @@ class WhisperServer:
             except Exception as e:
                 log(f"Fallo contra el servidor {engine_label(engine)}: {e}; uso CPU.")
                 return None
+
+    def transcribe_segments(self, audio, model_path, language, prompt="",
+                            engine="auto"):
+        """Como `transcribe`, pero con ``response_format=verbose_json``.
+
+        Devuelve ``[{"start", "end", "text"}]`` (segundos, relativos al audio
+        enviado) o None si falla. Si el servidor responde sin segmentos pero
+        con texto, la ventana entera va como UN segmento (mismo texto que daría
+        `transcribe`, sin repetir la petición).
+        """
+        with self.lock:
+            if not self.ensure(model_path, language, engine):
+                return None
+            try:
+                wav_bytes = _wav_bytes(audio)
+            except Exception:
+                return None
+            dur = len(np.asarray(audio).reshape(-1)) / float(SAMPLE_RATE)
+            # Idioma y prompt viajan en cada petición (el servidor ignora -l).
+            fields = [("language", language or "auto"),
+                      ("response_format", "verbose_json")]
+            if prompt:
+                fields.append(("prompt", prompt))
+            body = b""
+            for key, value in fields:
+                body += (f'------dictaboundary\r\n'
+                         f'Content-Disposition: form-data; name="{key}"\r\n\r\n'
+                         f'{value}\r\n').encode("utf-8")
+            body += (b'------dictaboundary\r\n'
+                     b'Content-Disposition: form-data; name="file"; '
+                     b'filename="a.wav"\r\nContent-Type: audio/wav\r\n\r\n'
+                     + wav_bytes + b"\r\n------dictaboundary--\r\n")
+            try:
+                r = self._http("/inference", body, timeout=120)
+                import json as _json
+                data = _json.loads(r.read().decode("utf-8", "replace"))
+            except Exception as e:
+                log(f"Segmentos contra el servidor {engine_label(engine)}: "
+                    f"{e}; respaldo sin segmentos.")
+                return None
+        if not isinstance(data, dict):
+            return None
+        segs = data.get("segments")
+        out = []
+        if isinstance(segs, list):
+            for s in segs:
+                if not isinstance(s, dict):
+                    continue
+                try:
+                    a = float(s.get("start", 0.0))
+                    b = float(s.get("end", dur))
+                except (TypeError, ValueError):
+                    a, b = 0.0, dur
+                a = min(max(a, 0.0), dur)
+                b = min(max(b, a), dur)
+                out.append({"start": a, "end": b,
+                            "text": str(s.get("text") or "")})
+        if not any(s["text"].strip() for s in out):
+            text = str(data.get("text") or "")
+            out = ([{"start": 0.0, "end": dur, "text": text}]
+                   if text.strip() else [])
+        return out
 
     def stop(self):
         if self.proc is not None:
@@ -2542,6 +2632,10 @@ _mictest = MicTest()
 
 # --------------------------------------------------- audios, reunión y docs
 AUDIOS_DIR = os.path.join(SCRIPT_DIR, "audios")
+# Pistas separadas de una reunión (L=sistema, R=micro, 16 kHz), junto a su
+# .wav de escucha: audios/reunion-<sello>.pistas.flac. Se emparejan con el
+# documento por NOMBRE BASE, igual que el .wav.
+PISTAS_EXT = ".pistas.flac"
 DOCS_DIR = os.path.join(SCRIPT_DIR, "textos")
 # Subidas del autor: carpeta PROPIA y persistente (no temporal). Cada audio
 # que se sube a la cola se guarda aqui y su ficha (nombre visible, tamano,
@@ -2998,6 +3092,9 @@ def audio_orphans():
         for f in os.listdir(DOCS_DIR):
             if f.lower().endswith(".md"):
                 refs.add(os.path.splitext(f)[0] + ".wav")
+                # Las pistas de una reunión van con su documento: no son un
+                # audio suelto mientras exista el .md (sin él, sí lo son).
+                refs.add(os.path.splitext(f)[0] + PISTAS_EXT)
     except Exception:
         pass
     try:
@@ -3238,12 +3335,744 @@ class UploadStore:
                     for i in self.items]
 
 
+# ------------------------------------------- hablantes por canal (reuniones)
+# Paso 1 de la diarización: sin modelos. Cada segmento de whisper se
+# atribuye al CANAL del micro (SPEAKER_ME) o del sistema (SPEAKER_REMOTE)
+# comparando la energía de las dos pistas en su intervalo [start, end].
+# Estos dos valores son marcas INTERNAS de canal: lo que se ve en el .md son
+# etiquetas «User N» (o `meeting_my_name` para el micro), ver `_user_labels`.
+SPEAKER_ME = "Tú"
+SPEAKER_REMOTE = "Remotos"
+# Histéresis: para CAMBIAR de hablante, la energía normalizada del otro canal
+# tiene que superar a la del actual por este factor. Ajustable en la config
+# (`meeting_speaker_ratio`). Con habla solapada se queda el hablante anterior.
+SPEAKER_RATIO = 1.5
+# Suelo del nivel de voz de referencia de cada pista. El micro llega YA GANADO
+# (objetivo ~0,12 de RMS) y su ruido de fondo ganado ronda 0,006: el suelo
+# evita que una pista que solo tiene ruido se «normalice» a nivel de voz.
+SPEAKER_FLOOR_SYS = 0.01
+SPEAKER_FLOOR_MIC = 0.03
+
+
+def _speaker_label(name, default):
+    """Nombre visible de un canal: el de Ajustes, o el genérico si está vacío.
+
+    Usa `_clean_label`: sin asteriscos, saltos de línea ni caracteres de
+    control (rompían la negrita del .md), sin barras invertidas al final y
+    con la longitud acotada.
+    """
+    return _clean_label(name) or default
+
+
+def _clean_label(name) -> str:
+    """Etiqueta de hablante saneada para el .md (máx. 40 caracteres).
+
+    - Los espacios en blanco (incl. tab y saltos de línea) se colapsan a uno.
+    - Se ELIMINAN los demás caracteres de control (0-31 y 127: NUL, ESC...) y
+      los asteriscos.
+    - Se quitan las barras invertidas finales: «**Ana\\**» rompe la negrita.
+    """
+    s = "".join(c for c in str(name or "")
+                if c != "*" and (c.isspace() or (ord(c) >= 32 and ord(c) != 127)))
+    s = " ".join(s.split())[:40]
+    return s.rstrip("\\ ").strip()
+
+
+def _rms(x) -> float:
+    return float(np.sqrt(np.mean(np.square(x)))) if len(x) else 0.0
+
+
+def _track_voice_ref(x, sr, prev, floor, frame_s=0.5):
+    """Nivel de VOZ de referencia de una pista, aprendido ventana a ventana.
+
+    Mide el RMS en tramos de 0,5 s y toma el percentil 90 (la voz) y el 10 (las
+    pausas). Solo aprende si la ventana parece voz: p90 por encima del suelo y
+    claramente modulada (p90 > 3·p10). Un ruido estable (ventilador, música de
+    fondo constante) no mueve la referencia. Media móvil lenta; nunca baja del
+    suelo.
+    """
+    ref = max(float(prev), floor) if prev else floor
+    n = int(frame_s * sr)
+    if n <= 0 or len(x) < n:
+        return ref
+    k = len(x) // n
+    frames = np.asarray(x[:k * n], dtype=np.float32).reshape(k, n)
+    r = np.sqrt(np.mean(np.square(frames), axis=1))
+    p90 = float(np.percentile(r, 90))
+    p10 = float(np.percentile(r, 10))
+    if p90 > floor and p90 > 3.0 * p10:
+        ref = p90 if not prev else ref + (p90 - ref) * 0.3
+    return max(ref, floor)
+
+
+def _speaker_from_tracks(sys_win, mic_win, start, end, sr=SAMPLE_RATE,
+                         prev=None, ratio=SPEAKER_RATIO, ref_sys=1.0,
+                         ref_mic=1.0, silent=SILENT_RMS):
+    """¿Quién habla en [start, end] (segundos desde el inicio de la ventana)?
+
+    Devuelve SPEAKER_ME («Tú», canal del micro) o SPEAKER_REMOTE («Remotos»,
+    canal del sistema). Compara el RMS de cada pista en ese intervalo dividido
+    por su nivel de voz de referencia (`ref_sys`, `ref_mic`): las pistas van
+    con ganancias distintas y en bruto el sistema ganaría siempre.
+
+    - Histéresis: con `prev` conocido, solo se cambia de hablante si el otro
+      canal supera al actual por `ratio`. Así el solape y la diafonía (la voz
+      remota que se cuela por el micro con altavoces) no hacen saltar el turno.
+    - Silencio en las dos pistas: se mantiene `prev` (o «Remotos» si no hay).
+    """
+    n = min(len(sys_win), len(mic_win))
+    if n == 0:
+        return prev or SPEAKER_REMOTE
+    a = max(0, min(n, int(float(start) * sr)))
+    b = max(0, min(n, int(round(float(end) * sr))))
+    if b - a < int(0.05 * sr):
+        # Segmento vacío o diminuto (tiempos raros): se amplía a 0,05 s
+        # centrado, para tener algo que medir.
+        mid = (a + b) // 2
+        half = int(0.025 * sr)
+        a, b = max(0, mid - half), min(n, mid + half)
+    r_sys = _rms(sys_win[a:b])
+    r_mic = _rms(mic_win[a:b])
+    if r_sys < silent and r_mic < silent:
+        return prev or SPEAKER_REMOTE
+    e_sys = r_sys / max(float(ref_sys or 1.0), 1e-9)
+    e_mic = r_mic / max(float(ref_mic or 1.0), 1e-9)
+    ratio = max(1.0, float(ratio))
+    if prev == SPEAKER_ME:
+        return SPEAKER_REMOTE if e_sys > e_mic * ratio else SPEAKER_ME
+    if prev == SPEAKER_REMOTE:
+        return SPEAKER_ME if e_mic > e_sys * ratio else SPEAKER_REMOTE
+    return SPEAKER_ME if e_mic > e_sys else SPEAKER_REMOTE
+
+
+class _Decimator:
+    """Remuestreo ENTERO continuo entre bloques (48 kHz -> 16 kHz).
+
+    `_resample` (np.interp) redondea la longitud de CADA bloque hacia abajo:
+    con bloques de tamaño variable el fichero de pistas perdía muestras y se
+    desfasaba de la reunión. Aquí: filtro paso bajo FIR (anti-aliasing) con
+    memoria entre bloques y diezmado por un factor entero, con la fase
+    arrastrada. La salida total es exactamente ceil(entradas / factor), con un
+    retardo fijo de ~0,6 ms (despreciable).
+    """
+
+    def __init__(self, sr_in=48000, sr_out=SAMPLE_RATE, taps=63):
+        f = int(round(sr_in / sr_out))
+        if f < 1 or abs(sr_in - f * sr_out) > 1e-6:
+            raise ValueError(f"{sr_in} -> {sr_out} no es un factor entero")
+        self.f = f
+        n = np.arange(taps) - (taps - 1) / 2.0
+        fc = 0.45 / f                       # corte ~0,9 · Nyquist de salida
+        h = 2 * fc * np.sinc(2 * fc * n) * np.hamming(taps)
+        self.h = (h / h.sum()).astype(np.float32)
+        self.hist = np.zeros(taps - 1, np.float32)
+        self.phase = 0                      # índice de la próxima muestra
+
+    def __call__(self, x):
+        x = np.asarray(x, dtype=np.float32).reshape(-1)
+        if len(x) == 0:
+            return np.zeros(0, np.float32)
+        full = np.concatenate([self.hist, x])
+        y = np.convolve(full, self.h, mode="valid")    # len(y) == len(x)
+        out = y[self.phase::self.f]
+        self.phase = self.phase + self.f * len(out) - len(x)
+        self.hist = full[-(len(self.h) - 1):]
+        return out.astype(np.float32)
+
+
+# ------------------------------------ hablantes al parar (pasos 2 y 3)
+# Paso 2: al parar una reunión se diariza la pista del SISTEMA del
+# .pistas.flac (sherpa-onnx, en `diarizacion.py`) y cada segmento remoto pasa
+# a un hablante r1, r2... El resultado vive en
+# textos/reunion-<sello>.hablantes.json y el .md se REGENERA desde él.
+# Paso 3: el panel renombra y fusiona hablantes (RPC doc.speakers.*) sobre ese
+# mismo JSON y con la MISMA función de render.
+HABLANTES_EXT = ".hablantes.json"
+SPEAKER_ME_ID = "tu"                       # id del canal del micro
+# Etiqueta por defecto de cada hablante (micro y sistema): «User 1»... en
+# orden de primera aparición. El panel permite renombrar cada uno.
+USER_LABEL = "User {n}"
+DIARIZE_STATUS = "identificando hablantes…"
+# El hilo de diarización y las acciones RPC escriben el mismo .md/.json: todo
+# acceso de escritura a ellos (y el renombrado/borrado del documento) va con
+# este cerrojo. La diarización en sí (lo lento) va FUERA del cerrojo.
+_speakers_lock = threading.Lock()
+# Línea de turno del .md: «**Nombre** [hh:mm:ss]: texto».
+_TURN_LINE = re.compile(r"^\*\*[^*\n]+\*\* \[\d{2}:\d{2}:\d{2}\]: ")
+_TMP_SUFFIX = ".dicta-tmp"
+
+
+def _hablantes_path(doc_path: str) -> str:
+    """textos/reunion-X.md -> textos/reunion-X.hablantes.json."""
+    return os.path.splitext(doc_path)[0] + HABLANTES_EXT
+
+
+def _write_atomic(path: str, text: str, tries: int = 5,
+                  delay: float = 0.2) -> None:
+    """Escribe `text` en `path` sin dejarlo a medias (tmp + os.replace).
+
+    En Windows `os.replace` falla con PermissionError si otro hilo o proceso
+    (doc.open, /download, el antivirus, el indexador) tiene abierto el
+    destino: se reintenta `tries` veces con espera creciente (0,2 s, 0,4 s...)
+    como `_remove_file`. Si no se consigue, se lanza la excepción y el
+    destino queda como estaba.
+    """
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}{_TMP_SUFFIX}"
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        for i in range(tries):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError as e:
+                if i == tries - 1:
+                    log(f"No se pudo escribir {os.path.basename(path)}: {e}")
+                    raise
+                time.sleep(delay * (i + 1))
+    finally:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except Exception:
+            pass
+
+
+def _replace_retry(src: str, dst: str, tries: int = 5,
+                   delay: float = 0.2) -> None:
+    """os.replace con reintentos ante PermissionError (fichero abierto)."""
+    for i in range(tries):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if i == tries - 1:
+                raise
+            time.sleep(delay * (i + 1))
+
+
+def _move_group(pairs) -> None:
+    """Mueve varios ficheros (src, dst) como un grupo, con vuelta atrás.
+
+    Los `src` que no existen se saltan (el primero, el .md, sí debe existir).
+    Si un movimiento falla, los ya hechos se deshacen en orden inverso y se
+    relanza la excepción: los ficheros vuelven a su nombre original.
+    """
+    done = []
+    try:
+        for i, (src, dst) in enumerate(pairs):
+            if i > 0 and not os.path.isfile(src):
+                continue
+            _replace_retry(src, dst)
+            done.append((src, dst))
+    except Exception as e:
+        for src, dst in reversed(done):
+            try:
+                _replace_retry(dst, src)
+            except Exception as e2:
+                log(f"Renombrado: no se pudo deshacer "
+                    f"{os.path.basename(dst)} -> {os.path.basename(src)}: "
+                    f"{type(e2).__name__}")
+        log(f"Renombrado deshecho: {type(e).__name__}: {e}")
+        raise
+
+
+def _clean_stale_tmp(max_age_s: float = 3600.0) -> int:
+    """Borra temporales `*.dicta-tmp` viejos de textos/ (BAJO 11).
+
+    Solo quedan si la app se cerró a mitad de una escritura atómica. Se
+    llama al lanzar una diarización; los de menos de `max_age_s` se respetan
+    (pueden ser de una escritura en curso). Devuelve cuántos borró.
+    """
+    n = 0
+    try:
+        now = time.time()
+        for f in os.listdir(DOCS_DIR):
+            if not f.endswith(_TMP_SUFFIX):
+                continue
+            p = os.path.join(DOCS_DIR, f)
+            try:
+                if now - os.path.getmtime(p) > max_age_s:
+                    os.remove(p)
+                    n += 1
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return n
+
+
+def _hhmmss(t_abs: float) -> str:
+    lt = time.localtime(t_abs)
+    return f"{lt.tm_hour:02d}:{lt.tm_min:02d}:{lt.tm_sec:02d}"
+
+
+def _ratio_cfg(value, default=None):
+    """`meeting_speaker_ratio` saneado: float finito acotado a 1..10.
+
+    Inválido, NaN o infinito -> `default` (SPEAKER_RATIO si no se da). Evita
+    publicar «Infinity»/«NaN» en /state, que no es JSON válido para el panel.
+    """
+    if default is None:
+        default = SPEAKER_RATIO
+    if isinstance(value, bool):
+        return default
+    try:
+        r = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    if r != r or r in (float("inf"), float("-inf")):
+        return default
+    return round(min(max(r, 1.0), 10.0), 3)
+
+
+def _split_meeting_md(old: str):
+    """(cabecera, pie) del .md actual, para conservarlos al regenerar.
+
+    Cabecera = lo que hay antes del primer turno («# Reunión» de hoy). Pie =
+    desde «*Duración …*» hasta el final (duración, grabación y ## Temas). Si
+    no se reconocen, la cabecera por defecto y sin pie.
+    """
+    header, footer = "# Reunión\n\n", ""
+    if not old:
+        return header, footer
+    lines = old.splitlines(keepends=True)
+    first = next((i for i, ln in enumerate(lines) if _TURN_LINE.match(ln)),
+                 None)
+    if first is not None:
+        # Si el .md empieza directamente por un turno, sin cabecera: se
+        # respeta (no se le añade «# Reunión»).
+        header = "".join(lines[:first])
+    foot = next((i for i in range(first or 0, len(lines))
+                 if lines[i].startswith("*Duración ")), None)
+    if foot is not None:
+        footer = "".join(lines[foot:])
+    return header, footer
+
+
+def _render_meeting_md(data: dict, old_md: str = "") -> str:
+    """ÚNICA función de render del .md de una reunión desde su JSON.
+
+    La usan la diarización al parar y las acciones de renombrar/fusionar. Un
+    párrafo = turnos CONSECUTIVOS del mismo hablante (textos unidos), con la
+    hora del primero: «**<label>** [hh:mm:ss]: texto» y una línea en blanco.
+    Se conservan la cabecera y el pie del .md anterior (`old_md`).
+    """
+    speakers = data.get("speakers") or {}
+    t0 = float(data.get("t0") or 0.0)
+    header, footer = _split_meeting_md(old_md)
+    out = [header]
+    cur, texts, ts = None, [], ""
+
+    def close():
+        if texts:
+            info = speakers.get(cur) or {}
+            label = _speaker_label(info.get("label"), str(cur or "?"))
+            out.append(f"**{label}** [{ts}]: " + " ".join(texts) + "\n\n")
+
+    for t in data.get("turns") or []:
+        text = " ".join(str(t.get("text") or "").split())
+        if not text:
+            continue
+        spk = t.get("speaker")
+        if spk != cur or not texts:
+            close()
+            cur, texts = spk, []
+            ts = _hhmmss(t0 + float(t.get("start") or 0.0))
+        texts.append(text)
+    close()
+    if footer:
+        out.append("\n" + footer)
+    return "".join(out)
+
+
+def _load_speakers(doc_path: str):
+    """JSON de hablantes de un .md, o None si no existe. ValueError si roto."""
+    p = _hablantes_path(doc_path)
+    if not os.path.isfile(p):
+        return None
+    with open(p, encoding="utf-8") as fh:
+        data = json.load(fh)
+    if (not isinstance(data, dict) or not isinstance(data.get("speakers"), dict)
+            or not isinstance(data.get("turns"), list)):
+        raise ValueError(f"{os.path.basename(p)} no tiene el formato esperado")
+    return data
+
+
+def _md_sha256(text: str) -> str:
+    """sha256 del texto UTF-8 de un .md (leído en modo texto: saltos «\\n»)."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _read_text(path: str):
+    """Texto de un fichero, o None si no existe."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+    except FileNotFoundError:
+        return None
+
+
+def _store_speakers(doc_path: str, data: dict, expected_sha=None,
+                    force: bool = False) -> str:
+    """Guarda el JSON y REGENERA el .md. Llamar con _speakers_lock.
+
+    Protección de ediciones manuales (ADENDA v2): `expected_sha` es el hash
+    del último .md que generó la app (o el del .md del paso 1 al empezar la
+    diarización). Si el .md actual no coincide, el usuario lo ha editado:
+    sin `force` se guarda SOLO el JSON (con el hash anterior, para que la
+    edición se siga detectando) y se devuelve "edited"; el .md no se toca.
+    Con `expected_sha` None no se comprueba (JSON de antes de este cambio).
+
+    Al regenerar: el .md se renderiza antes de escribir nada; el JSON nuevo
+    se escribe PRIMERO y el .md después; si el .md falla, el JSON se revierte
+    al anterior y se relanza la excepción (nada queda incoherente).
+    Devuelve "ok" o "edited".
+    """
+    hab = _hablantes_path(doc_path)
+    old = _read_text(doc_path) or ""
+    if (expected_sha and not force and _md_sha256(old) != expected_sha):
+        data["md_sha256"] = expected_sha
+        _write_atomic(hab, json.dumps(data, ensure_ascii=False, indent=1))
+        return "edited"
+    md = _render_meeting_md(data, old)
+    data["md_sha256"] = _md_sha256(md)
+    prev_json = _read_text(hab)
+    _write_atomic(hab, json.dumps(data, ensure_ascii=False, indent=1))
+    try:
+        _write_atomic(doc_path, md)
+    except Exception:
+        # Vuelta atrás del JSON: o el anterior, o ninguno si no había.
+        try:
+            if prev_json is None:
+                _remove_file(hab)
+            else:
+                _write_atomic(hab, prev_json)
+        except Exception as e2:
+            log(f"Hablantes: no se pudo revertir el JSON: "
+                f"{type(e2).__name__}")
+        raise
+    return "ok"
+
+
+def _assign_speakers(segments, turns):
+    """Id de hablante de cada segmento de la reunión.
+
+    - who == «Tú» (micro) -> "tu".
+    - who == «Remotos» -> el r* con MAYOR solape temporal (sumado por hablante)
+      con [start, end]; sin solape, el r* del turno más cercano; sin turnos de
+      diarización, "r1".
+    Los turnos llegan con S1, S2... (S1 = el primero que aparece) y se mapean
+    a r1, r2... en ese orden.
+    """
+    smap = {}
+    rt = []
+    for t in turns or []:
+        s = str(t.get("speaker"))
+        if s not in smap:
+            smap[s] = f"r{len(smap) + 1}"
+        try:
+            rt.append((float(t["start"]), float(t["end"]), smap[s]))
+        except (KeyError, TypeError, ValueError):
+            continue
+    ids = []
+    for sg in segments:
+        if sg.get("who") == SPEAKER_ME:
+            ids.append(SPEAKER_ME_ID)
+            continue
+        if not rt:
+            ids.append("r1")
+            continue
+        a = float(sg.get("start_abs_s") or 0.0)
+        b = max(a, float(sg.get("end_abs_s") or a))
+        over = {}
+        for ts, te, r in rt:
+            o = min(b, te) - max(a, ts)
+            if o > 0:
+                over[r] = over.get(r, 0.0) + o
+        if over:
+            ids.append(max(over, key=lambda r: (over[r], -int(r[1:]))))
+            continue
+        # Sin solape: el turno más cercano (distancia 0 si [a,b] cae dentro).
+        best = min(rt, key=lambda x: (max(0.0, x[0] - b, a - x[1]), x[0]))
+        ids.append(best[2])
+    return ids
+
+
+def _user_labels(ids_in_order, my_name=""):
+    """Etiquetas por defecto: «User 1», «User 2»... por ORDEN DE PRIMERA
+    APARICIÓN (micro y sistema incluidos).
+
+    Si `meeting_my_name` (`my_name`) no está vacío, el micro ("tu") lleva ese
+    nombre y no consume número: «José, User 1, User 2». Vacío: el micro es
+    un «User N» más.
+    """
+    my = _clean_label(my_name)
+    labels, n = {}, 0
+    for sid in ids_in_order:
+        if sid in labels:
+            continue
+        if sid == SPEAKER_ME_ID and my:
+            labels[sid] = my
+        else:
+            n += 1
+            labels[sid] = USER_LABEL.format(n=n)
+    return labels
+
+
+def _build_speakers(segments, turns, t0, my_name=""):
+    """JSON de hablantes (esquema version 1) a partir de segmentos y turnos.
+
+    Solo entran hablantes con algún segmento. Los r* se RENUMERAN compactos
+    (r1, r2... en el orden de la diarización) para no dejar huecos si un
+    hablante diarizado no tiene texto transcrito. Los ids siguen siendo "tu"
+    (micro) y r1, r2... (sistema); las ETIQUETAS son «User N» en orden de
+    primera aparición (ver `_user_labels`), y `speakers` va en ese orden.
+    """
+    ids = _assign_speakers(segments, turns)
+    used_r = sorted({i for i in ids if i != SPEAKER_ME_ID},
+                    key=lambda r: int(r[1:]))
+    remap = {old: f"r{n}" for n, old in enumerate(used_r, 1)}
+    order = [remap.get(i, i) for i in ids]
+    labels = _user_labels(order, my_name)
+    speakers = {sid: {"label": lab} for sid, lab in labels.items()}
+    out_turns = []
+    for sg, sid in zip(segments, ids):
+        a = float(sg.get("start_abs_s") or 0.0)
+        out_turns.append({"start": round(a, 3),
+                          "end": round(max(a, float(sg.get("end_abs_s") or a)),
+                                       3),
+                          "speaker": remap.get(sid, sid),
+                          "text": str(sg.get("text") or "")})
+    return {"version": 1, "t0": float(t0), "speakers": speakers,
+            "turns": out_turns}
+
+
+def _diarize_meeting(doc_path, pistas_path, t0, segments, n_speakers=None,
+                     my_name="", diarize_fn=None) -> bool:
+    """Paso 2 completo para una reunión ya cerrada. Lanza excepción si falla.
+
+    Lee el .pistas.flac, diariza SOLO el canal L (sistema), asigna hablantes,
+    escribe el .hablantes.json y regenera el .md. Devuelve False si no hay
+    nada que hacer (sin segmentos, reunión de más de DIARIZE_MAX_S, o el .md
+    ya no existe).
+
+    Si el usuario editó el .md durante la diarización, NO se sobrescribe: se
+    guarda solo el JSON y se avisa en el log (ADENDA v2). El log nunca lleva
+    nombres de hablantes, solo ids y números.
+    """
+    if not segments:
+        log("Reunión hablantes: sin segmentos transcritos; no se diariza.")
+        return False
+    # Hash del .md del paso 1 tal como está al empezar: si al terminar no
+    # coincide, alguien lo ha editado mientras se diarizaba.
+    with _speakers_lock:
+        base_md = _read_text(doc_path)
+    if base_md is None:
+        log(f"Reunión hablantes: {os.path.basename(doc_path)} no existe; "
+            f"no se diariza.")
+        return False
+    base_sha = _md_sha256(base_md)
+    del base_md
+    turns = []
+    if any(sg.get("who") != SPEAKER_ME for sg in segments):
+        sys_track, sr = _read_left_channel(pistas_path)
+        if sys_track is None:
+            return False
+        if diarize_fn is None:
+            # Import perezoso: sherpa-onnx solo se carga al usarlo.
+            import diarizacion
+            diarize_fn = diarizacion.diarize_samples
+        t_a = time.monotonic()
+        # La primera vez, diarize_samples descarga los modelos a MODEL_DIR.
+        n_audio = len(sys_track)
+        turns = diarize_fn(sys_track, sr=int(sr), n_speakers=n_speakers,
+                           models_dir=MODEL_DIR) or []
+        del sys_track
+        log(f"Reunión hablantes: {len(turns)} turnos, "
+            f"{len({t.get('speaker') for t in turns})} hablantes remotos en "
+            f"{time.monotonic() - t_a:.1f} s ({n_audio / sr:.0f} s de "
+            f"audio).")
+    data = _build_speakers(segments, turns, t0, my_name)
+    with _speakers_lock:
+        # Si el .md se borró o renombró mientras se diarizaba, no se recrea.
+        if not os.path.isfile(doc_path):
+            log(f"Reunión hablantes: {os.path.basename(doc_path)} ya no "
+                f"existe; no se escribe el JSON.")
+            return False
+        res = _store_speakers(doc_path, data, expected_sha=base_sha)
+    if res == "edited":
+        log(f"Reunión hablantes: {os.path.basename(doc_path)} se editó a "
+            f"mano durante la diarización; se guarda "
+            f"{os.path.basename(_hablantes_path(doc_path))} y el .md NO se "
+            f"regenera.")
+    log(f"Reunión hablantes: {os.path.basename(_hablantes_path(doc_path))} "
+        f"(ids: {', '.join(data['speakers'])}).")
+    return True
+
+
+# Tope de la diarización automática: más de 4 h no se diariza al parar (la
+# pista del sistema en float32 ocupa ~230 MB/h y sherpa hace su copia).
+DIARIZE_MAX_S = 4 * 3600
+_READ_BLOCK = 16000 * 60                    # 1 min a 16 kHz por bloque
+
+
+def _read_left_channel(pistas_path: str):
+    """Canal L (sistema) del .pistas.flac, leído POR BLOQUES.
+
+    No carga el estéreo entero en memoria: reserva solo el array mono final
+    y copia la columna L bloque a bloque. Devuelve (muestras float32, sr), o
+    (None, sr) si la reunión pasa de DIARIZE_MAX_S (se registra el motivo).
+    """
+    with sf.SoundFile(pistas_path) as f:
+        sr = int(f.samplerate)
+        frames = int(f.frames)
+        if frames > DIARIZE_MAX_S * sr:
+            log(f"Reunión hablantes: {frames / sr / 3600:.1f} h de audio "
+                f"supera el tope de {DIARIZE_MAX_S // 3600} h; no se diariza "
+                f"(queda el .md por canal).")
+            return None, sr
+        out = np.empty(frames, dtype=np.float32)
+        pos = 0
+        while pos < frames:
+            blk = f.read(min(_READ_BLOCK, frames - pos), dtype="float32",
+                         always_2d=True)
+            if not len(blk):
+                break
+            out[pos:pos + len(blk)] = blk[:, 0]
+            pos += len(blk)
+            del blk
+    return (out[:pos] if pos < frames else out), sr
+
+
+SPEAKERS_ACTIONS = ("doc.speakers.get", "doc.speakers.rename",
+                    "doc.speakers.merge")
+
+
+def _speakers_rpc(action: str, msg: dict):
+    """Paso 3: acciones doc.speakers.* del panel. Devuelve (código, dict).
+
+    Campos en la raíz del JSON, como doc.rename / doc.delete; "doc" es el
+    nombre del .md en textos/, nunca una ruta.
+    - get    {doc}               -> {ok, speakers, turns_count, edited} o
+                                    {ok, speakers: null}. `edited` es true si
+                                    el .md en disco no coincide con
+                                    md_sha256 (aviso PROACTIVO en el panel).
+    - rename {doc, id, label[, force]} -> {ok}; regenera el .md
+    - merge  {doc, from, into[, force]} -> {ok}; regenera el .md. Con force
+      y `from` ya fusionado (tras un 409 el JSON ya lo guardó) pero `into`
+      existente, se regenera sin más: es el «Regenerar igualmente» del panel.
+    404 si no existe el .md (o, al renombrar/fusionar, su .hablantes.json).
+    409 {"error": "edited", "message": ...} si el .md se editó a mano desde
+    la última vez que lo generó la app: el JSON SÍ se guarda, el .md no se
+    toca. Con "force": true se regenera igualmente (ADENDA v2).
+    400 {"error": "encoding", "message": ...} si el .md no es UTF-8.
+    """
+    name_doc = msg.get("doc", "")
+    if (not isinstance(name_doc, str) or not name_doc or ".." in name_doc
+            or "\\" in name_doc or "/" in name_doc or ":" in name_doc):
+        return 400, {"error": "bad doc"}
+    target = os.path.join(DOCS_DIR, name_doc)
+    with _speakers_lock:
+        if not os.path.isfile(target):
+            return 404, {"error": "not found"}
+        # El .md se lee aquí una vez para validar la codificación (un .md
+        # guardado en ANSI daba 500 sin salida desde el panel) y para saber
+        # si se editó a mano.
+        try:
+            md_text = _read_text(target) or ""
+        except UnicodeDecodeError:
+            return 400, {"error": "encoding",
+                         "message": "El documento no está en UTF-8; guárdalo "
+                                    "como UTF-8 para identificar hablantes."}
+        data = _load_speakers(target)
+        expected = data.get("md_sha256") if data is not None else None
+        if not isinstance(expected, str):
+            expected = None
+        if action == "doc.speakers.get":
+            if data is None:
+                return 200, {"ok": True, "speakers": None}
+            return 200, {"ok": True, "speakers": data["speakers"],
+                         "turns_count": len(data["turns"]),
+                         "edited": bool(expected and
+                                        _md_sha256(md_text) != expected)}
+        if data is None:
+            return 404, {"error": "not found"}
+        speakers = data["speakers"]
+        force = msg.get("force") is True
+        if action == "doc.speakers.rename":
+            sid = msg.get("id")
+            label = msg.get("label")
+            if not isinstance(sid, str) or sid not in speakers:
+                return 400, {"error": "unknown speaker"}
+            if (not isinstance(label, str) or "*" in label or "\n" in label
+                    or "\r" in label or len(label.strip()) > 40):
+                return 400, {"error": "bad label"}
+            # Fuera los demás caracteres de control y las barras invertidas
+            # finales (rompen la negrita del .md).
+            label = _clean_label(label)
+            if not label:
+                return 400, {"error": "bad label"}
+            speakers[sid] = dict(speakers.get(sid) or {}, label=label)
+            res = _store_speakers(target, data, expected, force)
+            # Sin nombres en el log (privacidad): solo ids.
+            log(f"Hablante renombrado en {name_doc}: {sid}"
+                + (" (.md editado a mano: no se regenera)"
+                   if res == "edited" else ""))
+            return _speakers_result(res)
+        if action == "doc.speakers.merge":
+            src, dst = msg.get("from"), msg.get("into")
+            if (not isinstance(src, str) or not isinstance(dst, str)
+                    or src == dst or dst not in speakers):
+                return 400, {"error": "bad speakers"}
+            if src not in speakers:
+                if not force:
+                    return 400, {"error": "bad speakers"}
+                # R1: «Regenerar igualmente» tras un 409 de fusión. El JSON
+                # ya tiene la fusión hecha (`from` no existe, `into` sí):
+                # solo falta regenerar el .md.
+                res = _store_speakers(target, data, expected, force=True)
+                log(f"Hablantes fusionados en {name_doc}: {src} -> {dst} "
+                    f"(ya fusionado; .md regenerado)")
+                return _speakers_result(res)
+            for t in data["turns"]:
+                if t.get("speaker") == src:
+                    t["speaker"] = dst
+            del speakers[src]
+            res = _store_speakers(target, data, expected, force)
+            log(f"Hablantes fusionados en {name_doc}: {src} -> {dst}"
+                + (" (.md editado a mano: no se regenera)"
+                   if res == "edited" else ""))
+            return _speakers_result(res)
+    return 400, {"error": "unknown action"}
+
+
+def _speakers_result(res: str):
+    """Respuesta HTTP de rename/merge según `_store_speakers`."""
+    if res == "edited":
+        return 409, {"error": "edited",
+                     "message": "El documento se ha editado a mano. "
+                                "Regenerar perderá esas ediciones."}
+    return 200, {"ok": True}
+
+
 class MeetingTranscriber:
     """Captura el audio del SISTEMA (loopback WASAPI) Y del MICRÓFONO a la vez.
 
     - Dos productores (loopback + micrófono por defecto) alimentan un mezclador
-      que escribe un **archivo .wav estéreo real** (canal L: sistema, R: micro)
-      en `audios/` y transcribe en ventanas de 26 s con solape 0,5 s al .md.
+      que escribe en `audios/` DOS ficheros:
+        * `reunion-<sello>.wav` (48 kHz, para ESCUCHAR): la MEZCLA
+          sistema + micro, la misma en los dos canales (L = R). Con L=sistema y
+          R=micro se oía por un solo oído y la voz propia no aparecía.
+        * `reunion-<sello>.pistas.flac` (16 kHz, para ANALIZAR): estéreo con
+          las pistas SEPARADAS, L = sistema y R = micro ya con su ganancia
+          adaptativa. Es lo que permite saber quién habló a posteriori.
+    - Transcribe la mezcla en ventanas de 26 s con solape 0,5 s al .md. Cada
+      segmento de whisper se atribuye al canal del micro o del sistema
+      comparando la energía de las dos pistas (`_speaker_from_tracks`), y el
+      .md se escribe por turnos: `**User N** [hh:mm:ss]: texto` (el micro
+      con `meeting_my_name` si no está vacío). Al parar, la diarización
+      separa a los hablantes del sistema y recalcula las etiquetas.
     - Estados: activa | pausada (descarta audio y no transcribe, la sesión
       sigue viva) | guardada | cancelada (borra el .md y el .wav parciales).
     """
@@ -3257,6 +4086,7 @@ class MeetingTranscriber:
         self._stop_evt = None
         self.doc = None                   # .md en textos/
         self.wav = None                   # .wav estéreo en audios/
+        self.pistas = None                # .pistas.flac (L=sistema, R=micro)
         self.started = None
         self.status = ""
         self.paused = False
@@ -3267,6 +4097,16 @@ class MeetingTranscriber:
         self._lines = []
         self._cur = ""
         self._cur_ts = ""
+        self._cur_who = ""                # hablante del párrafo en curso
+        # Segmentos de la reunión, fuente de verdad del .md y del
+        # .hablantes.json: {start_abs_s, end_abs_s (segundos desde t0, en
+        # tiempo de AUDIO = posición en el .pistas.flac), who (SPEAKER_ME /
+        # SPEAKER_REMOTE), text}.
+        self._segments = []
+        self._t0 = None                   # epoch del inicio (t0 del JSON)
+        # .md que se están diarizando ahora (rutas, en orden de inicio):
+        # puede haber más de uno si se encadenan reuniones.
+        self._diarizing_docs = []
         # Niveles para la vista previa (0..1): por pista y el mix.
         self.level = self.level_sys = self.level_mic = 0.0
         self.db_sys = self.db_mic = -90.0
@@ -3312,14 +4152,27 @@ class MeetingTranscriber:
                 "db_mic": round(db_mic, 1),
                 "mic": self.mic_device,
                 "levels": self.levels(),
+                # Paso 2: hay una diarización en curso (puede ser de una
+                # reunión anterior mientras empieza otra).
+                "diarizing": bool(self._diarizing_docs),
+                # TODAS las reuniones que se diarizan ahora (nombres de .md,
+                # en orden de inicio). El panel decide por documento con
+                # esta lista (BAJO 7).
+                "diarizing_docs": self._diarizing_doc_names(),
+                # Compatibilidad: un solo nombre o null. La que enseña el
+                # panel (self.doc) si es una de ellas; si no, la primera.
+                "diarizing_doc": self._diarizing_doc(),
                 "seconds": int(self._running_seconds())}
 
     def _transcript(self):
         """Transcripción completa en texto plano, lista para el panel."""
         parts = list(self._lines[-80:])
         if self._cur:
-            ts = f"[{self._cur_ts}] " if self._cur_ts else ""
-            parts.append(ts + self._cur)
+            # Mismo formato que las líneas cerradas: «Nombre [hh:mm:ss]: texto».
+            who = self._cur_who or ""
+            ts = f"[{self._cur_ts}]" if self._cur_ts else ""
+            head = " ".join(p for p in (who, ts) if p)
+            parts.append((head + ": " if head else "") + self._cur)
         txt = "\n\n".join(parts)
         return txt[-6000:]
 
@@ -3392,6 +4245,7 @@ class MeetingTranscriber:
         stamp = time.strftime("%Y%m%d-%H%M%S")
         self.doc = os.path.join(DOCS_DIR, f"reunion-{stamp}.md")
         self.wav = os.path.join(AUDIOS_DIR, f"reunion-{stamp}.wav")
+        self.pistas = os.path.join(AUDIOS_DIR, f"reunion-{stamp}{PISTAS_EXT}")
         self.started = time.monotonic()
         self._paused_total = 0.0
         self._cancelled = False
@@ -3409,6 +4263,8 @@ class MeetingTranscriber:
         self._sys_buf, self._mic_buf = [], []
         self._producers = []
         t_ref = time.time()
+        self._t0 = t_ref
+        self._segments = meeting_segs = []
         window_n = int(26 * self.SR)
         hop = window_n - int(0.5 * self.SR)
 
@@ -3600,6 +4456,7 @@ class MeetingTranscriber:
             except Exception:
                 pass
             finished = False
+            diar_job = None          # (doc, pistas, t0, segmentos) del paso 2
             try:
                 # Productores: la aplicación elegida O el sistema completo, y
                 # el micrófono (si existe).
@@ -3630,8 +4487,52 @@ class MeetingTranscriber:
                 sfh = sf.SoundFile(self.wav, "w", samplerate=self.SR,
                                    channels=2, subtype="PCM_16")
                 buf = np.zeros(0, np.float32)      # mezcla mono para transcribir
+                # Pistas SEPARADAS en paralelo a `buf` (mismas muestras, mismo
+                # recorte por `hop`): sistema en crudo y micro YA GANADO. Sirven
+                # para atribuir cada segmento a «Tú» o «Remotos».
+                buf_sys = np.zeros(0, np.float32)
+                buf_mic = np.zeros(0, np.float32)
+                # Fichero de pistas para analizar a posteriori (16 kHz, FLAC
+                # estéreo, L=sistema, R=micro). Si no se puede crear, la
+                # reunión sigue igual sin él: nunca la tira.
+                pfh = None
+                dec_sys = dec_mic = None
+                if self.pistas:
+                    try:
+                        pfh = sf.SoundFile(self.pistas, "w",
+                                           samplerate=SAMPLE_RATE, channels=2,
+                                           format="FLAC", subtype="PCM_16")
+                        dec_sys = _Decimator(self.SR, SAMPLE_RATE)
+                        dec_mic = _Decimator(self.SR, SAMPLE_RATE)
+                    except Exception as e:
+                        log(f"Reunión pistas: no se pudo crear "
+                            f"{self.pistas}: {type(e).__name__}: {e!r}")
+                        pfh = None
                 offset_ref = 0.0
                 paused_mark = None
+                # Etiquetas en vivo: «User N» por orden de primera aparición
+                # de cada canal (micro = "tu", sistema = "r1"); el micro usa
+                # `meeting_my_name` si no está vacío. Al parar, la
+                # diarización las recalcula con los hablantes reales.
+                my_name = config_get("meeting_my_name", "")
+                live_seen = []
+                # Finito y acotado a 1..10 (NaN/infinito/texto -> 1,5).
+                spk_ratio = _ratio_cfg(config_get("meeting_speaker_ratio",
+                                                  SPEAKER_RATIO))
+
+                def nombre(who):
+                    sid = SPEAKER_ME_ID if who == SPEAKER_ME else "r1"
+                    if sid not in live_seen:
+                        live_seen.append(sid)
+                    return _user_labels(live_seen, my_name)[sid]
+
+                def hhmmss(t_abs):
+                    lt = time.localtime(t_abs)
+                    return (f"{lt.tm_hour:02d}:{lt.tm_min:02d}:"
+                            f"{lt.tm_sec:02d}")
+
+                last_who = None          # hablante del último segmento (histéresis)
+                ref_sys = ref_mic = None  # nivel de voz aprendido de cada pista
                 try:
                     acc_sys = np.zeros(0, np.float32)
                     acc_mic = np.zeros(0, np.float32)
@@ -3644,25 +4545,117 @@ class MeetingTranscriber:
                     # sin resumir) con UNA sola marca de tiempo al principio. El
                     # parrafo se cierra en un corte natural: un silencio al final
                     # de la ventana, o al llegar a PARA_MAX segundos.
+                    # El parrafo tambien se cierra cuando CAMBIA EL HABLANTE: cada
+                    # parrafo es un turno «**Nombre** [hh:mm:ss]: texto».
                     para = []            # fragmentos del parrafo en curso
                     para_ts = None       # marca de tiempo (una) del parrafo
+                    para_who = None      # hablante del parrafo (SPEAKER_*)
                     para_dur = 0.0       # segundos acumulados en el parrafo
                     rms_ref = 0.0        # nivel de voz de referencia (silencio)
                     PARA_MAX = 60.0      # cierre forzoso para no hacer un parrafo
                     #                      eterno si nunca hay silencio.
 
                     def flush_para():
-                        nonlocal para, para_ts, para_dur
+                        nonlocal para, para_ts, para_who, para_dur
                         if para:
-                            fh.write(f"**[{para_ts}]** "
+                            quien = nombre(para_who)
+                            fh.write(f"**{quien}** [{para_ts}]: "
                                      + " ".join(para) + "\n\n")
                             fh.flush()
-                            self._lines.append(f"[{para_ts}] " + " ".join(para))
+                            self._lines.append(f"{quien} [{para_ts}]: "
+                                               + " ".join(para))
                         para = []
                         para_ts = None
+                        para_who = None
                         para_dur = 0.0
                         self._cur = ""
                         self._cur_ts = ""
+                        self._cur_who = ""
+
+                    def add_segment(who, t_abs, text):
+                        """Añade un segmento al párrafo; si cambia el
+                        hablante, cierra antes el párrafo del anterior."""
+                        nonlocal para_ts, para_who
+                        text = text.strip()
+                        if not text:
+                            return
+                        if para and who != para_who:
+                            flush_para()
+                        if not para:
+                            para_ts = hhmmss(t_abs)
+                            para_who = who
+                        para.append(text)
+                        lt = time.localtime(t_abs)
+                        self.last = (f"[{lt.tm_hour:02d}:{lt.tm_min:02d}]"
+                                     f" {nombre(who)}: {text}")
+                        self._cur = " ".join(para)
+                        self._cur_ts = para_ts or ""
+                        self._cur_who = nombre(para_who)
+
+                    def window_segments(mono, dur):
+                        """Segmentos [{start, end, text}] de una ventana.
+
+                        Pide los segmentos con tiempos (verbose_json). Si no
+                        hay servidor GPU o falla, RESPALDO: el transcribe() de
+                        siempre y la ventana entera como un solo segmento.
+                        """
+                        try:
+                            model = ensure_model(MODELS.get(
+                                app.model or "small", MODELS["small"]))
+                        except Exception as e:
+                            log(f"Reunión transcribe: {e}")
+                            return []
+                        segs = None
+                        try:
+                            segs = transcribe_segments(mono, model,
+                                                       app.language, app.prompt)
+                        except Exception as e:
+                            log(f"Reunión segmentos: {type(e).__name__}: {e}")
+                            segs = None
+                        if segs is not None:
+                            return segs
+                        try:
+                            text = transcribe(mono, model, app.language,
+                                              app.prompt)
+                        except Exception as e:
+                            log(f"Reunión transcribe: {e}")
+                            text = ""
+                        return ([{"start": 0.0, "end": dur, "text": text}]
+                                if text else [])
+
+                    def attribute(segs, sys_w, mic_w, t_win):
+                        """Atribuye cada segmento a un canal y lo añade."""
+                        nonlocal last_who, ref_sys, ref_mic
+                        # Nivel de voz de cada pista: normaliza la comparación
+                        # (el sistema va en crudo y el micro ganado: en
+                        # bruto el sistema «ganaría» siempre).
+                        ref_sys = _track_voice_ref(sys_w, self.SR, ref_sys,
+                                                   SPEAKER_FLOOR_SYS)
+                        ref_mic = _track_voice_ref(mic_w, self.SR, ref_mic,
+                                                   SPEAKER_FLOOR_MIC)
+                        for sg in segs:
+                            try:
+                                who = _speaker_from_tracks(
+                                    sys_w, mic_w, sg["start"], sg["end"],
+                                    sr=self.SR, prev=last_who,
+                                    ratio=spk_ratio, ref_sys=ref_sys,
+                                    ref_mic=ref_mic)
+                            except Exception as e:
+                                log(f"Reunión hablante: {e}")
+                                who = last_who or SPEAKER_REMOTE
+                            last_who = who
+                            # Segmento para el paso 2 (tiempos desde t0, en
+                            # tiempo de audio: t_win ya es t_ref + offset_ref).
+                            txt = " ".join(str(sg["text"]).split())
+                            if txt:
+                                a = t_win - t_ref + float(sg["start"])
+                                b = t_win - t_ref + float(sg["end"])
+                                meeting_segs.append(
+                                    {"start_abs_s": round(a, 3),
+                                     "end_abs_s": round(max(a, b), 3),
+                                     "who": who, "text": txt})
+                            add_segment(who, t_win + float(sg["start"]),
+                                        sg["text"])
 
                     while not self._stop_evt.is_set():
                         if self.paused:
@@ -3778,22 +4771,35 @@ class MeetingTranscriber:
                                     mezcla = np.tanh(suma * self._mix_gain)
                                     sfh.write(np.stack([mezcla, mezcla], axis=1))
                                     buf = np.concatenate([buf, mezcla])
+                                    buf_sys = np.concatenate([buf_sys, sys_s])
+                                    buf_mic = np.concatenate([buf_mic, mic_s])
+                                    # Pistas separadas a 16 kHz (L=sistema,
+                                    # R=micro tras la ganancia). Un fallo de
+                                    # disco aquí no para la reunión.
+                                    if pfh is not None:
+                                        try:
+                                            p_l = dec_sys(sys_s)
+                                            p_r = dec_mic(mic_s)
+                                            m = min(len(p_l), len(p_r))
+                                            if m:
+                                                pfh.write(np.clip(np.stack(
+                                                    [p_l[:m], p_r[:m]], axis=1),
+                                                    -1.0, 1.0))
+                                        except Exception as e:
+                                            log(f"Reunión pistas: {type(e).__name__}:"
+                                                f" {e!r}; se deja de escribir.")
+                                            try:
+                                                pfh.close()
+                                            except Exception:
+                                                pass
+                                            pfh = None
                             self.status = f"grabando · {len(buf) / self.SR:.0f} s"
                         # Ventanas de 26 s con solape; transcribe en vivo y agrupa
                         # el texto en PARRAFOS con una sola marca de tiempo.
                         while len(buf) >= window_n:
                             mono = _resample(buf[:window_n], self.SR)
                             t_stamp = t_ref + offset_ref
-                            lt = time.localtime(t_stamp)
-                            ts = (f"{lt.tm_hour:02d}:{lt.tm_min:02d}:"
-                                  f"{lt.tm_sec:02d}")
-                            try:
-                                text = transcribe(mono, ensure_model(MODELS.get(
-                                    app.model or "small", MODELS["small"])),
-                                    app.language, app.prompt)
-                            except Exception as e:
-                                log(f"Reunión transcribe: {e}")
-                                text = ""
+                            segs = window_segments(mono, window_n / self.SR)
                             # Silencio al FINAL de la ventana = corte natural de
                             # frase. Se mide contra el nivel de voz de referencia
                             # (este micro entra muy bajo: un umbral fijo no vale).
@@ -3804,41 +4810,25 @@ class MeetingTranscriber:
                             r_cola = (float(np.sqrt(np.mean(np.square(cola))))
                                       if len(cola) else 0.0)
                             corte = (rms_ref > 1e-3 and r_cola < 0.15 * rms_ref)
-                            if text:
-                                if not para:
-                                    para_ts = ts
-                                para.append(text.strip())
-                                self.last = (f"[{lt.tm_hour:02d}:{lt.tm_min:02d}]"
-                                             f" {text}")
-                                self._cur = " ".join(para)
-                                self._cur_ts = para_ts or ""
+                            attribute(segs, buf_sys[:window_n],
+                                      buf_mic[:window_n], t_stamp)
                             if para:
                                 para_dur += window_n / self.SR
                                 if corte or para_dur >= PARA_MAX:
                                     flush_para()
-                            offset_ref += window_n / self.SR
+                            # El búfer avanza `hop` (ventana - solape), así que
+                            # el reloj también: sumar la ventana entera (26 s)
+                            # adelantaba 0,5 s por ventana (~69 s por hora).
+                            offset_ref += hop / self.SR
                             buf = buf[hop:]
+                            buf_sys = buf_sys[hop:]
+                            buf_mic = buf_mic[hop:]
                         self._stop_evt.wait(0.05)
                     # Cierre: transcribe el remanente y finaliza el .wav / .md.
                     if len(buf) >= int(0.5 * self.SR):
                         mono = _resample(buf, self.SR)
-                        try:
-                            text = transcribe(mono, ensure_model(MODELS.get(
-                                app.model or "small", MODELS["small"])),
-                                app.language, app.prompt)
-                        except Exception:
-                            text = ""
-                        if text:
-                            t_stamp = t_ref + offset_ref
-                            lt = time.localtime(t_stamp)
-                            if not para:
-                                para_ts = (f"{lt.tm_hour:02d}:{lt.tm_min:02d}:"
-                                           f"{lt.tm_sec:02d}")
-                            para.append(text.strip())
-                            self.last = (f"[{lt.tm_hour:02d}:{lt.tm_min:02d}]"
-                                         f" {text}")
-                            self._cur = " ".join(para)
-                            self._cur_ts = para_ts or ""
+                        segs = window_segments(mono, len(buf) / self.SR)
+                        attribute(segs, buf_sys, buf_mic, t_ref + offset_ref)
                     # Cierra el ultimo parrafo antes de cerrar el fichero.
                     flush_para()
                 finally:
@@ -3846,6 +4836,11 @@ class MeetingTranscriber:
                         sfh.close()
                     except Exception:
                         pass
+                    if pfh is not None:
+                        try:
+                            pfh.close()
+                        except Exception:
+                            pass
                     try:
                         fh.close()
                     except Exception:
@@ -3878,6 +4873,10 @@ class MeetingTranscriber:
                               + "\n".join(f"- {k}" for k in temas))
                     fh2.close()
                     finished = True
+                    # Paso 2: con el .wav y el .md ya cerrados, diarizar en
+                    # OTRO hilo (no bloquea la parada). Se lanza tras _finish.
+                    diar_job = (self.doc, self.pistas, t_ref,
+                                list(meeting_segs))
             except Exception as e:
                 self.status = f"error: {e}"
                 log(f"Reunión: {e}")
@@ -3887,6 +4886,12 @@ class MeetingTranscriber:
                 except Exception:
                     pass
                 self._finish(self._cancelled)
+                if diar_job is not None and not self._cancelled:
+                    try:
+                        self._start_diarize(*diar_job)
+                    except Exception as e:
+                        log(f"Reunión hablantes: no se pudo lanzar: "
+                            f"{type(e).__name__}: {e!r}")
                 for t in self._producers:
                     t.join(timeout=2)
                 self._producers = []
@@ -3966,6 +4971,7 @@ class MeetingTranscriber:
         self.status = ""
         self.doc = None
         self.wav = None
+        self.pistas = None
         self.last = ""
         self.started = None
         return True
@@ -3991,19 +4997,72 @@ class MeetingTranscriber:
         self.levels_mic = [0.0] * LEVEL_BANDS
         self.sys_silent = self.mic_silent = True
         if cancelled:
-            for p in (self.doc, self.wav):
+            for p in (self.doc, self.wav, self.pistas,
+                      _hablantes_path(self.doc) if self.doc else None):
                 try:
                     if p and os.path.isfile(p):
                         os.remove(p)
                 except Exception:
                     pass
-            self.doc = self.wav = None
+            self.doc = self.wav = self.pistas = None
             self.status = "cancelada"
         else:
             if not self.status or self.status.startswith("error"):
                 pass
             else:
                 self.status = "guardada"
+
+    def _start_diarize(self, doc, pistas, t0, segments):
+        """Paso 2: lanza el hilo `dicta-diarize` si procede (no bloquea).
+
+        Se hace SIEMPRE (ya no hay ajuste para desactivarla ni nº de
+        hablantes: n_speakers=None). Requisitos: el .md y el .pistas.flac en
+        disco y algún segmento transcrito. Mientras dura, el estado del panel
+        es «identificando hablantes…»; al terminar vuelve a «guardada» si
+        nadie lo ha cambiado (otra reunión, Cerrar). Si falla, se registra en
+        el log y se queda el .md del paso 1: la reunión nunca se pierde.
+        """
+        if not (doc and os.path.isfile(doc) and pistas
+                and os.path.isfile(pistas) and segments):
+            return False
+        my_name = config_get("meeting_my_name", "")
+        _clean_stale_tmp()
+        with self._lock:
+            self._diarizing_docs.append(doc)
+        self.status = DIARIZE_STATUS
+
+        def work():
+            try:
+                _diarize_meeting(doc, pistas, t0, segments,
+                                 n_speakers=None, my_name=my_name)
+            except Exception as e:
+                log(f"Reunión hablantes: falló la diarización "
+                    f"({type(e).__name__}: {e!r}); se queda el .md por canal.")
+            finally:
+                with self._lock:
+                    try:
+                        self._diarizing_docs.remove(doc)
+                    except ValueError:
+                        pass
+                if self.status == DIARIZE_STATUS and self.doc == doc:
+                    self.status = "guardada"
+
+        threading.Thread(target=work, daemon=True, name="dicta-diarize").start()
+        return True
+
+    def _diarizing_doc(self):
+        """Nombre del .md en diarización para /state (o None)."""
+        with self._lock:
+            docs = list(self._diarizing_docs)
+        if not docs:
+            return None
+        cur = self.doc if self.doc in docs else docs[0]
+        return os.path.basename(cur)
+
+    def _diarizing_doc_names(self):
+        """Nombres de TODOS los .md en diarización (orden de inicio)."""
+        with self._lock:
+            return [os.path.basename(d) for d in self._diarizing_docs]
 
     def stop(self):
         """Detiene y guarda (o cancela según el flag interno)."""
@@ -4013,7 +5072,7 @@ class MeetingTranscriber:
         self._stop_evt = None
 
     def cancel(self):
-        """Detiene y descarta la reunión en curso (borra .md y .wav)."""
+        """Detiene y descarta la reunión en curso (borra .md, .wav y pistas)."""
         self.request_stop(cancel=True)
         if self.proc:
             self.proc.join(timeout=20)
@@ -4706,9 +5765,12 @@ class ControlServer:
                         if ".." in name_doc or "\\" in name_doc or not name_doc:
                             self._send(400, b'{"error":"bad doc"}')
                             return
-                        with open(os.path.join(DOCS_DIR, name_doc), "w",
-                                  encoding="utf-8") as fh:
-                            fh.write(msg.get("content", ""))
+                        # Cerrojo de hablantes: sin escrituras cruzadas con la
+                        # diarización o con doc.speakers.* sobre el mismo .md.
+                        with _speakers_lock:
+                            with open(os.path.join(DOCS_DIR, name_doc), "w",
+                                      encoding="utf-8") as fh:
+                                fh.write(msg.get("content", ""))
                         self._send(200, b'{"ok":true}')
                     except Exception as e:
                         self._send(500, json.dumps(
@@ -4805,7 +5867,13 @@ class ControlServer:
                             return
                         if action == "doc.delete":
                             base = os.path.splitext(name_doc)[0]
-                            os.remove(target)
+                            # Con el cerrojo de hablantes: una diarización
+                            # en curso no puede recrear el .md borrado.
+                            with _speakers_lock:
+                                os.remove(target)
+                                hab = _hablantes_path(target)
+                                if os.path.isfile(hab):
+                                    _remove_file(hab)
                             # La copia de trabajo del audio en audios/ se va con
                             # el documento (para una reunion, la grabacion
                             # original: audios/reunion-<sello>.wav). Se empareja
@@ -4813,12 +5881,24 @@ class ControlServer:
                             wav = _audios_ref(base + ".wav")
                             if wav:
                                 _remove_file(wav)
+                            pistas = _audios_ref(base + PISTAS_EXT)
+                            if pistas:
+                                _remove_file(pistas)
                             self._send(200, b'{"ok":true}')
                         else:
                             with open(target, "r", encoding="utf-8") as fh:
                                 body = fh.read()
                             self._send(200, body.encode("utf-8"),
                                        "text/plain; charset=utf-8")
+                    except Exception as e:
+                        self._send(500, json.dumps(
+                            {"error": str(e)}).encode("utf-8"))
+                    return
+                if action in SPEAKERS_ACTIONS:
+                    # Paso 3: hablantes de una reunión (ver _speakers_rpc).
+                    try:
+                        code, res = _speakers_rpc(action, msg)
+                        self._send(code, json.dumps(res).encode("utf-8"))
                     except Exception as e:
                         self._send(500, json.dumps(
                             {"error": str(e)}).encode("utf-8"))
@@ -4856,13 +5936,26 @@ class ControlServer:
                         new_doc = new_base + ext
                         dst_md = os.path.join(DOCS_DIR, new_doc)
                         dst_wav = os.path.join(AUDIOS_DIR, new_base + ".wav")
-                        if os.path.exists(dst_md) or os.path.exists(dst_wav):
-                            self._send(409, b'{"error":"exists"}')
-                            return
+                        dst_pis = os.path.join(AUDIOS_DIR, new_base + PISTAS_EXT)
+                        dst_hab = _hablantes_path(dst_md)
                         src_wav = os.path.join(AUDIOS_DIR, old_base + ".wav")
-                        os.replace(src, dst_md)
-                        if os.path.isfile(src_wav):
-                            os.replace(src_wav, dst_wav)
+                        src_pis = os.path.join(AUDIOS_DIR, old_base + PISTAS_EXT)
+                        src_hab = _hablantes_path(src)
+                        # Con el cerrojo de hablantes: el .md y su JSON no se
+                        # mueven a mitad de una escritura de la diarización o
+                        # de un renombrado/fusión de hablantes.
+                        # Todo se mueve como un GRUPO: si un movimiento falla a
+                        # mitad, se deshacen los anteriores y se responde 500
+                        # (nunca queda un .hablantes.json huérfano).
+                        with _speakers_lock:
+                            if (os.path.exists(dst_md) or os.path.exists(dst_wav)
+                                    or os.path.exists(dst_pis)
+                                    or os.path.exists(dst_hab)):
+                                self._send(409, b'{"error":"exists"}')
+                                return
+                            _move_group([(src, dst_md), (src_hab, dst_hab),
+                                         (src_wav, dst_wav),
+                                         (src_pis, dst_pis)])
                         log(f"Documento renombrado: {old_doc} -> {new_doc}")
                         # La subida emparejada sigue el rastro del renombrado:
                         # sin esto dejaban de emparejarse y volvían a salir DOS
@@ -7189,6 +8282,14 @@ class Overlay:
                             "meeting_stop": app.meeting_stop_key_label},
                 "mic_test": _mictest.snapshot(),
                 "meeting_mic": bool(config_get("meeting_mic", True)),
+                # Hablantes de reunión. La identificación es SIEMPRE activa;
+                # solo se ajusta el nombre precargado de la voz del micro
+                # (vacío = «User N»). El panel lo cambia con POST
+                # {action: "meeting_my_name", value: ...}.
+                "meeting_my_name": str(config_get("meeting_my_name", "")
+                                       or ""),
+                "meeting_speaker_ratio": _ratio_cfg(
+                    config_get("meeting_speaker_ratio", SPEAKER_RATIO)),
                 "status": status, "status_kind": kind, "st": st,
                 "version": VERSION,
                 # Actualizacion desde la app: la comprobacion esta ACTIVADA de
@@ -7226,6 +8327,9 @@ class Overlay:
                                          if os.path.isfile(w) else 0)}
                          for f in (os.listdir(DOCS_DIR)
                                    if os.path.isdir(DOCS_DIR) else [])
+                         # El .hablantes.json (y sus temporales) acompañan
+                         # al .md: no son documentos.
+                         if not f.endswith((HABLANTES_EXT, _TMP_SUFFIX))
                          for w in [os.path.join(
                              AUDIOS_DIR,
                              os.path.splitext(f)[0] + ".wav")]]}
@@ -7334,7 +8438,8 @@ class Overlay:
         if action in ("model", "engine", "language", "theme", "sens", "mic",
                       "dictionary", "meeting_source", "meeting_mic",
                       "island_pos", "island_palette", "voice_threshold",
-                      "silence_wait", "start_with_windows"):
+                      "silence_wait", "start_with_windows",
+                      "meeting_my_name", "meeting_speaker_ratio"):
             self.ui_events.put((action, value))
 
     def open_panel(self):
@@ -7403,6 +8508,15 @@ class Overlay:
                     config_set("meeting_mic", bool(value))
                     log(f"Micrófono en la reunión: "
                         f"{'sí' if value else 'no'}")
+                elif kind == "meeting_my_name":
+                    # Mismo saneado que al usarlo: sin asteriscos ni saltos
+                    # de línea, máx. 40. Vacío = «User N».
+                    config_set(kind, _clean_label(value))
+                elif kind == "meeting_speaker_ratio":
+                    # Float finito 1..10; inválido/NaN/infinito no se guarda.
+                    r = _ratio_cfg(value, default=False)
+                    if r is not False:
+                        config_set("meeting_speaker_ratio", r)
                 elif kind == "start_with_windows":
                     self.on_start_with_windows(value)
                 self.tray.refresh()
@@ -7423,7 +8537,12 @@ class Overlay:
             self._last_state = ("idle", False)
             self._cancel_hide()
             self.overlay.hide()
-        self._drain_events()
+        try:
+            self._drain_events()
+        except Exception as e:
+            # Una excepción aquí paraba el bucle de Tk (tick no se volvía a
+            # programar): atajos, isla y sondeo del panel se quedaban muertos.
+            log(f"Eventos del panel: {type(e).__name__}: {e!r}")
         if app.panel_request:
             app.panel_request = False
             self.panel.open()

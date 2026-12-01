@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import { Icon } from "@/components/Icon"
 import { AudioPreview } from "@/components/audio-preview"
 import { LevelBar } from "@/components/level-bar"
@@ -10,9 +10,11 @@ import {
 } from "@/components/app-ui"
 import { SelectField, type FieldOption } from "@/components/fields"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { clean } from "@/components/meeting-speakers"
 import { Switch } from "@/components/ui/switch"
 import { fetchState } from "@/lib/api"
-import { fmtTime } from "@/lib/format"
+import { fmtTime, isDiarizingDoc } from "@/lib/format"
 import { useLoadedApp } from "@/lib/store"
 import { cn } from "@/lib/utils"
 
@@ -93,6 +95,61 @@ function MeetingMicRow() {
         </div>
       }
     />
+  )
+}
+
+/** "Tu nombre": guarda al salir del campo o con Intro. */
+function MyNameRow() {
+  const { state, send, patch } = useLoadedApp()
+  const id = useId()
+  const saved = String(state.meeting_my_name ?? "")
+  const [draft, setDraft] = useState(saved)
+  const editing = useRef(false)
+
+  // Si el valor guardado cambia desde fuera y no se está editando, se refleja.
+  useEffect(() => {
+    if (!editing.current) setDraft(saved)
+  }, [saved])
+
+  const commit = () => {
+    editing.current = false
+    // Sin saltos de línea ni asteriscos (se usan en el .md de la reunión).
+    const v = clean(draft).trim().slice(0, 40)
+    setDraft(v)
+    if (v !== saved) {
+      patch({ meeting_my_name: v })
+      void send("meeting_my_name", v)
+    }
+  }
+
+  return (
+    <SettingsRow
+      stack
+      icon="users"
+      title={<label htmlFor={id}>Tu nombre</label>}
+      sub="Nombre que aparecerá en tus intervenciones (opcional)"
+    >
+      <Input
+        id={id}
+        type="text"
+        maxLength={40}
+        value={draft}
+        autoComplete="off"
+        spellCheck={false}
+        onFocus={() => {
+          editing.current = true
+        }}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault()
+            commit()
+          }
+        }}
+        className="h-8 w-full max-w-[320px] rounded-[9px] bg-secondary px-2.5 text-[12.5px] shadow-none"
+      />
+    </SettingsRow>
   )
 }
 
@@ -322,13 +379,14 @@ function LiveCard() {
   )
 }
 
-function DoneCard() {
+function DoneCard({ onClose }: { onClose: () => void }) {
   const { state, t, send, setSection } = useLoadedApp()
   const m = state.meeting || {}
   const [note, setNote] = useState("")
   const [busy, setBusy] = useState(false)
-  const saved = m.status === "guardada"
   const doc = fileBase(m.doc)
+  const diarizing = isDiarizingDoc(m, doc)
+  const saved = m.status === "guardada" || diarizing
   const wav = saved ? fileBase(m.wav) : ""
 
   const download = async () => {
@@ -350,6 +408,12 @@ function DoneCard() {
           <h3 className="text-[13.5px] font-semibold text-text">
             {t(saved ? "ui.meetSaved" : "ui.meetCancelled")}
           </h3>
+          {diarizing ? (
+            <p role="status" className="flex items-center gap-1.5 text-[11.5px] text-text-2">
+              <Spinner className="size-3" />
+              Identificando hablantes…
+            </p>
+          ) : null}
           <p className="truncate text-[11.5px] text-text-2">
             {doc || t("ui.meetEmptyTr")}
           </p>
@@ -361,7 +425,10 @@ function DoneCard() {
           className="size-8 rounded-lg text-text-3"
           aria-label={t("ui.docClose")}
           title={t("ui.docClose")}
-          onClick={() => void send("meeting", "dismiss")}
+          onClick={() => {
+            onClose()
+            void send("meeting", "dismiss")
+          }}
         >
           <Icon name="x" size={14} />
         </Button>
@@ -417,7 +484,13 @@ function DoneCard() {
 export function MeetingSection() {
   const { state, t } = useLoadedApp()
   const m = state.meeting || {}
-  const finished = m.status === "guardada" || m.status === "cancelada"
+  // Reunión cerrada por el usuario: su estado "identificando" no reaparece.
+  const [closedDoc, setClosedDoc] = useState("")
+  const curDoc = fileBase(m.doc)
+  const finished =
+    m.status === "guardada" ||
+    m.status === "cancelada" ||
+    (isDiarizingDoc(m, curDoc) && closedDoc !== curDoc)
 
   return (
     <>
@@ -426,8 +499,9 @@ export function MeetingSection() {
         <SettingsGroup>
           <SourceRow />
           <MeetingMicRow />
+          <MyNameRow />
         </SettingsGroup>
-        {m.active ? <LiveCard /> : finished ? <DoneCard /> : <IdleCard />}
+        {m.active ? <LiveCard /> : finished ? <DoneCard onClose={() => setClosedDoc(curDoc)} /> : <IdleCard />}
       </div>
     </>
   )

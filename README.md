@@ -21,12 +21,42 @@ está adjunto en la release.*
   pequeña con la onda de tu voz. **Alt+E** cancela el dictado en curso.
 - **Reunión** — graba el **audio del sistema** (o solo el de una aplicación
   concreta, p. ej. Teams o el navegador) **y tu micrófono** en un `.wav` estéreo,
-  y transcribe la reunión **en vivo**.
+  y transcribe la reunión **en vivo**. Separa a los hablantes en dos: **Tú** (tu
+  micrófono) y **Remotos** (el audio del sistema). Al parar, identifica a cada
+  participante remoto. La transcripción se guarda en `textos\` con el formato
+  `**Nombre** [hh:mm:ss]: texto`.
 - **Audios y documentos** — sueltas wav, flac, ogg, mp3 o m4a y se transcriben en
   cola con barra de progreso y vista previa de la onda. Cada uno deja un
   documento que puedes leer, editar, descargar en `.md` o `.txt`, o borrar.
 - **Diccionario** — los términos y nombres propios que dictas a menudo, para que
   salgan bien escritos.
+
+### Identificación de hablantes
+
+Es automática y siempre activa. Al parar una reunión, Dicta separa a las personas
+del canal remoto (la voz que sale de tu sistema) y las etiqueta como **User 1**,
+**User 2**… Se hace en tu PC, con modelos de sherpa-onnx que se descargan la
+primera vez. En CPU tarda unos 6 minutos por cada hora de audio (medido en un Ryzen
+5 5500GT). Si falla, la reunión se queda con las etiquetas **Tú** y **Remotos**.
+
+- **Tu nombre (opcional).** En **Ajustes → Reunión** puedes escribir tu nombre. Se
+  precarga como nombre de la voz del micrófono. Vacío = «Tú».
+- **Renombrar y fusionar.** En el bloque **Hablantes** del documento, cambia el
+  nombre de cada hablante con el campo de texto (p. ej. «User 1» → «Ana») o fusiona
+  dos que son la misma persona. El `.md` se regenera con los cambios.
+- **Participantes.** El número de participantes se estima solo. El método puede
+  sobresegmentar: a veces divide a una persona en dos. Corrígelo fusionando.
+- **Ediciones a mano.** Regenerar el `.md` (al renombrar, fusionar o al terminar
+  la identificación) **pierde lo que hayas editado en el texto**. Si el `.md` cambió
+  desde la última generación, el panel te avisa y pide confirmación antes de
+  regenerarlo. Haz tus correcciones de texto después de identificar a los hablantes.
+- **Límite.** La separación de varias personas en el canal remoto es automática
+  y puede equivocarse: a veces divide a una persona en dos o mezcla a dos.
+- **Sensibilidad en vivo.** La clave `meeting_speaker_ratio` (por defecto 1,5, entre
+  1 y 10) ajusta cuándo «Tú» pasa a «Remotos» mientras se graba. Súbela si se
+  atribuyen de más al remoto. Sin campo en Ajustes: se edita en `dicta_config.json`.
+- **Reuniones largas.** Las de más de 4 horas no se identifican automáticamente:
+  se queda la transcripción en `textos\` con las etiquetas **Tú** y **Remotos**.
 
 ## Cómo se usa (sin instalar nada)
 
@@ -82,6 +112,9 @@ por sí sola es la **comprobación de versión**: un `GET` anónimo a la lista
 pública de releases de GitHub, sin ningún dato tuyo. Viene activada por defecto y
 se puede desactivar con su interruptor. Lo demás lo inicias tú: la descarga de un
 modelo que falte y la de una actualización si pulsas el botón.
+Los modelos de identificación de voz (sherpa-onnx, desde GitHub) se descargan una
+sola vez, la primera vez que usas esa función, igual que los de whisper. Sin enviar
+audio ni texto.
 
 ## Desde el código
 
@@ -153,3 +186,5 @@ panel necesita permisos de escritura.
 ## Licencia
 
 MIT — ver [LICENSE](LICENSE).
+
+Identificación de voz con modelos [TitaNet-small](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models) (`nemo_en_titanet_small`) (NVIDIA, [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)) y pyannote segmentation 3.0 (MIT) vía sherpa-onnx (Apache-2.0).

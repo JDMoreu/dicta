@@ -71,6 +71,9 @@ export interface Meeting {
   db_mic?: number
   mic: string | null
   seconds: number
+  diarizing?: boolean
+  diarizing_doc?: string | null
+  diarizing_docs?: string[]
   levels?: MeetingLevels
 }
 
@@ -172,6 +175,7 @@ export interface AppState {
   hotkeys?: Hotkeys
   mic_test: MicTest
   meeting_mic: boolean
+  meeting_my_name?: string
   status: string
   status_kind: string
   st: string
