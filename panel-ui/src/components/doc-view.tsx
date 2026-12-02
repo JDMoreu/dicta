@@ -20,8 +20,8 @@ export function DocView({ source, empty }: { source: string; empty: string }) {
   const blocks = useMemo(() => parseDoc(source), [source])
   if (!blocks.length) return <p className="text-text-2">{empty}</p>
   return (
-    // Ancho de lectura de DESIGN.md (90 caracteres); la caja sí llena la tarjeta.
-    <div className="flex max-w-[90ch] flex-col gap-2 break-words">
+    // El texto ocupa todo el ancho del recuadro, sin límite de lectura.
+    <div className="flex flex-col gap-2 break-words">
       {blocks.map((block, i) =>
         block.kind === "heading" ? (
           <h3 key={i} className="mt-1 font-semibold first:mt-0">

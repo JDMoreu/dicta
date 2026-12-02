@@ -130,13 +130,20 @@ sólidas sin bordes, azul de acción, filas con azulejo.
 
 **Márgenes verticales** (arriba y abajo pesan lo mismo que los lados):
 
-- La barra de ventana mide **32 px** (`--dtbar-h`, fijado en `index.css` por
-  encima de los 36 que declara `panel/desktop.js`). Solo lleva el hueco de
-  arrastre y los tres botones, que ocupan todo su alto.
-- El contenido empieza **16 px** bajo la barra (el título cae a 16–19 px) y
-  acaba con **20 px** abajo. Antes eran 22 y 40.
-- El raíl lleva 20 px arriba y abajo; así la marca queda centrada con la fila
-  de 34 px del título.
+- La barra de ventana va **superpuesta** al contenido, sin franja propia:
+  transparente, sin línea ni sombra, con el mismo fondo que el panel. Solo
+  tiene dos piezas activas: el hueco de arrastre (la franja vacía de 20 px de
+  arriba) y los tres botones de ventana (32 px de alto, 3 × 46 de ancho) en la
+  esquina superior derecha, con el fondo del panel para que el contenido que
+  se desplaza por debajo no asome entre ellos. Reglas en `index.css`
+  (`.dt-desktop .dtbar…`), por encima de las que inyecta `panel/desktop.js`.
+- El contenido empieza a **20 px** del borde superior (lo mismo que a los
+  lados) y acaba con **20 px** abajo. La fila del título (`PaneHead`) reserva
+  a su derecha el hueco de los botones (`--dtbtns-w` − 20 + 14 px), así nunca
+  quedan encima del título ni de sus acciones. La parte vacía de esa fila
+  también arrastra la ventana, como una barra de título.
+- El raíl lleva 24 px arriba y 20 abajo; así la marca (26 px) queda centrada
+  con la fila de 34 px del título.
 
 **Ancho de la ventana** (mínimo 800×520, sin máximo). Se mide sobre el
 lienzo, el ancho útil de `.contenido` (contenedor de las `@container`):
@@ -154,7 +161,8 @@ lienzo, el ancho útil de `.contenido` (contenedor de las `@container`):
   - Atajos de teclado: las filas en 2 columnas desde 880 px, con filetes
     entre celdas; la captura de un atajo ocupa la fila entera.
   - Apariencia: Tema | La isla desde 1100 px.
-  El ancho de lectura de la transcripción sigue en 90 caracteres.
+  La transcripción de la tarjeta ocupa todo el ancho de su recuadro, sin
+  límite de lectura.
 - Tarjeta de estado: la onda mide 92 px de alto por debajo de 760 px de
   lienzo, 132 px de 760 a 1399 y 156 px desde 1400; se reduce, nunca se corta.
 - Reunión guardada: documento | Hablantes en dos columnas desde 900 px de
