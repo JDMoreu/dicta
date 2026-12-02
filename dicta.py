@@ -3411,7 +3411,7 @@ class UploadStore:
 # atribuye al CANAL del micro (SPEAKER_ME) o del sistema (SPEAKER_REMOTE)
 # comparando la energía de las dos pistas en su intervalo [start, end].
 # Estos dos valores son marcas INTERNAS de canal: lo que se ve en el .md son
-# etiquetas «User N» (o `meeting_my_name` para el micro), ver `_user_labels`.
+# etiquetas «Yo» (micro) y «User N» (sistema), ver `_user_labels`.
 SPEAKER_ME = "Tú"
 SPEAKER_REMOTE = "Remotos"
 # Histéresis: para CAMBIAR de hablante, la energía normalizada del otro canal
@@ -3560,9 +3560,18 @@ class _Decimator:
 # mismo JSON y con la MISMA función de render.
 HABLANTES_EXT = ".hablantes.json"
 SPEAKER_ME_ID = "tu"                       # id del canal del micro
-# Etiqueta por defecto de cada hablante (micro y sistema): «User 1»... en
-# orden de primera aparición. El panel permite renombrar cada uno.
+# Etiquetas por defecto: el micro es SIEMPRE «Yo» (sin ajuste) y cada
+# hablante remoto «User 1», «User 2»... en orden de primera aparición. El
+# panel permite renombrar cada uno (doc.speakers.rename).
+ME_LABEL = "Yo"
 USER_LABEL = "User {n}"
+# Un hablante remoto de la diarización con menos de estos segundos de voz EN
+# TOTAL no aparece como hablante propio: sus segmentos pasan al remoto
+# significativo más cercano en el tiempo. Motivo: la diarización
+# sobresegmenta (en una reunión real salieron 19 grupos con umbral 0,5 y 4
+# con 0,8, la mayoría de pocos segundos); 15 s deja fuera esos grupos
+# residuales sin borrar a quien de verdad interviene.
+MIN_REMOTE_SPEAKER_S = 15.0
 DIARIZE_STATUS = "identificando hablantes…"
 # El hilo de diarización y las acciones RPC escriben el mismo .md/.json: todo
 # acceso de escritura a ellos (y el renombrado/borrado del documento) va con
@@ -3886,42 +3895,95 @@ def _assign_speakers(segments, turns):
     return ids
 
 
-def _user_labels(ids_in_order, my_name=""):
-    """Etiquetas por defecto: «User 1», «User 2»... por ORDEN DE PRIMERA
-    APARICIÓN (micro y sistema incluidos).
+def _user_labels(ids_in_order):
+    """Etiquetas por defecto, en ORDEN DE PRIMERA APARICIÓN.
 
-    Si `meeting_my_name` (`my_name`) no está vacío, el micro ("tu") lleva ese
-    nombre y no consume número: «José, User 1, User 2». Vacío: el micro es
-    un «User N» más.
+    El micro ("tu") es SIEMPRE «Yo» y no consume número; los remotos son
+    «User 1», «User 2»... según aparecen: «Yo, User 1, User 2».
     """
-    my = _clean_label(my_name)
     labels, n = {}, 0
     for sid in ids_in_order:
         if sid in labels:
             continue
-        if sid == SPEAKER_ME_ID and my:
-            labels[sid] = my
+        if sid == SPEAKER_ME_ID:
+            labels[sid] = ME_LABEL
         else:
             n += 1
             labels[sid] = USER_LABEL.format(n=n)
     return labels
 
 
-def _build_speakers(segments, turns, t0, my_name=""):
+def _seg_bounds(sg):
+    """(inicio, fin) absolutos de un segmento, con fin >= inicio."""
+    a = float(sg.get("start_abs_s") or 0.0)
+    return a, max(a, float(sg.get("end_abs_s") or a))
+
+
+def _absorb_small_remotes(segments, ids, min_s=MIN_REMOTE_SPEAKER_S):
+    """Reasigna los remotos con poca voz al remoto significativo más cercano.
+
+    Un r* es SIGNIFICATIVO si la suma de (fin - inicio) de sus segmentos es
+    >= `min_s`. Cada segmento de un r* no significativo pasa al hablante del
+    segmento significativo ANTERIOR o POSTERIOR (en el orden de la reunión)
+    más próximo en el tiempo; a igual distancia, el anterior. Sin ningún
+    remoto significativo, todos los remotos quedan en un único "r1". El micro
+    ("tu") no se toca. Devuelve la nueva lista de ids (sin renumerar).
+    """
+    bounds = [_seg_bounds(sg) for sg in segments]
+    dur = {}
+    for (a, b), sid in zip(bounds, ids):
+        if sid != SPEAKER_ME_ID:
+            dur[sid] = dur.get(sid, 0.0) + (b - a)
+    big = {sid for sid, d in dur.items() if d >= min_s}
+    if len(big) == len(dur):
+        return list(ids)
+    if not big:
+        return [i if i == SPEAKER_ME_ID else "r1" for i in ids]
+    n = len(ids)
+    prev_big = [None] * n           # índice del significativo anterior
+    last = None
+    for i in range(n):
+        prev_big[i] = last
+        if ids[i] in big:
+            last = i
+    next_big = [None] * n           # índice del significativo posterior
+    last = None
+    for i in range(n - 1, -1, -1):
+        next_big[i] = last
+        if ids[i] in big:
+            last = i
+    out = list(ids)
+    for i, sid in enumerate(ids):
+        if sid == SPEAKER_ME_ID or sid in big:
+            continue
+        a, b = bounds[i]
+        cands = []
+        for j in (prev_big[i], next_big[i]):
+            if j is not None:
+                ja, jb = bounds[j]
+                cands.append((max(0.0, ja - b, a - jb), j > i, j))
+        out[i] = ids[min(cands)[2]]
+    return out
+
+
+def _build_speakers(segments, turns, t0):
     """JSON de hablantes (esquema version 1) a partir de segmentos y turnos.
 
-    Solo entran hablantes con algún segmento. Los r* se RENUMERAN compactos
-    (r1, r2... en el orden de la diarización) para no dejar huecos si un
-    hablante diarizado no tiene texto transcrito. Los ids siguen siendo "tu"
-    (micro) y r1, r2... (sistema); las ETIQUETAS son «User N» en orden de
+    Solo entran hablantes con intervención real: los remotos con menos de
+    MIN_REMOTE_SPEAKER_S de voz se absorben en el remoto significativo más
+    cercano (`_absorb_small_remotes`) ANTES de renumerar. Los r* se
+    RENUMERAN compactos (r1, r2... en el orden de la diarización) para no
+    dejar huecos. Los ids son "tu" (micro) y r1, r2... (sistema); las
+    ETIQUETAS son «Yo» para el micro y «User N» para los remotos en orden de
     primera aparición (ver `_user_labels`), y `speakers` va en ese orden.
     """
-    ids = _assign_speakers(segments, turns)
+    ids = _absorb_small_remotes(segments,
+                                _assign_speakers(segments, turns))
     used_r = sorted({i for i in ids if i != SPEAKER_ME_ID},
                     key=lambda r: int(r[1:]))
     remap = {old: f"r{n}" for n, old in enumerate(used_r, 1)}
     order = [remap.get(i, i) for i in ids]
-    labels = _user_labels(order, my_name)
+    labels = _user_labels(order)
     speakers = {sid: {"label": lab} for sid, lab in labels.items()}
     out_turns = []
     for sg, sid in zip(segments, ids):
@@ -3936,7 +3998,7 @@ def _build_speakers(segments, turns, t0, my_name=""):
 
 
 def _diarize_meeting(doc_path, pistas_path, t0, segments, n_speakers=None,
-                     my_name="", diarize_fn=None) -> bool:
+                     diarize_fn=None) -> bool:
     """Paso 2 completo para una reunión ya cerrada. Lanza excepción si falla.
 
     Lee el .pistas.flac, diariza SOLO el canal L (sistema), asigna hablantes,
@@ -3990,7 +4052,7 @@ def _diarize_meeting(doc_path, pistas_path, t0, segments, n_speakers=None,
             f"{len({t.get('speaker') for t in turns})} hablantes remotos en "
             f"{time.monotonic() - t_a:.1f} s ({n_audio / sr:.0f} s de "
             f"audio).")
-    data = _build_speakers(segments, turns, t0, my_name)
+    data = _build_speakers(segments, turns, t0)
     with _speakers_lock:
         # Si el .md se borró o renombró mientras se diarizaba, no se recrea.
         if not os.path.isfile(doc_path):
@@ -4421,8 +4483,8 @@ class MeetingTranscriber:
       segmento de whisper se atribuye al canal del micro o del sistema
       comparando la energía de las dos pistas (`_speaker_from_tracks`), y el
       .md se escribe por turnos: `**User N** [hh:mm:ss]: texto` (el micro
-      con `meeting_my_name` si no está vacío). Al parar, la diarización
-      separa a los hablantes del sistema y recalcula las etiquetas.
+      siempre `**Yo**`). Al parar, la diarización separa a los hablantes
+      del sistema y recalcula las etiquetas.
     - Estados: activa | pausada (descarta audio y no transcribe, la sesión
       sigue viva) | guardada | cancelada (borra el .md y el .wav parciales).
     """
@@ -4860,11 +4922,9 @@ class MeetingTranscriber:
                         pfh = None
                 offset_ref = 0.0
                 paused_mark = None
-                # Etiquetas en vivo: «User N» por orden de primera aparición
-                # de cada canal (micro = "tu", sistema = "r1"); el micro usa
-                # `meeting_my_name` si no está vacío. Al parar, la
-                # diarización las recalcula con los hablantes reales.
-                my_name = config_get("meeting_my_name", "")
+                # Etiquetas en vivo, mismas reglas que `_user_labels`: el
+                # micro ("tu") es «Yo» y el sistema ("r1") «User 1». Al
+                # parar, la diarización separa a los remotos reales.
                 live_seen = []
                 # Finito y acotado a 1..10 (NaN/infinito/texto -> 1,5).
                 spk_ratio = _ratio_cfg(config_get("meeting_speaker_ratio",
@@ -4874,7 +4934,7 @@ class MeetingTranscriber:
                     sid = SPEAKER_ME_ID if who == SPEAKER_ME else "r1"
                     if sid not in live_seen:
                         live_seen.append(sid)
-                    return _user_labels(live_seen, my_name)[sid]
+                    return _user_labels(live_seen)[sid]
 
                 def hhmmss(t_abs):
                     lt = time.localtime(t_abs)
@@ -5375,7 +5435,6 @@ class MeetingTranscriber:
         if not (doc and os.path.isfile(doc) and pistas
                 and os.path.isfile(pistas) and segments):
             return False
-        my_name = config_get("meeting_my_name", "")
         _clean_stale_tmp()
         with self._lock:
             self._diarizing_docs.append(doc)
@@ -5384,7 +5443,7 @@ class MeetingTranscriber:
         def work():
             try:
                 _diarize_meeting(doc, pistas, t0, segments,
-                                 n_speakers=None, my_name=my_name)
+                                 n_speakers=None)
             except Exception as e:
                 log(f"Reunión hablantes: falló la diarización "
                     f"({type(e).__name__}: {e!r}); se queda el .md por canal.")
@@ -8640,12 +8699,8 @@ class Overlay:
                             "meeting_stop": app.meeting_stop_key_label},
                 "mic_test": _mictest.snapshot(),
                 "meeting_mic": bool(config_get("meeting_mic", True)),
-                # Hablantes de reunión. La identificación es SIEMPRE activa;
-                # solo se ajusta el nombre precargado de la voz del micro
-                # (vacío = «User N»). El panel lo cambia con POST
-                # {action: "meeting_my_name", value: ...}.
-                "meeting_my_name": str(config_get("meeting_my_name", "")
-                                       or ""),
+                # Hablantes de reunión: la identificación es SIEMPRE activa
+                # y el micro sale siempre como «Yo» (sin ajuste de nombre).
                 "meeting_speaker_ratio": _ratio_cfg(
                     config_get("meeting_speaker_ratio", SPEAKER_RATIO)),
                 "status": status, "status_kind": kind, "st": st,
@@ -8797,7 +8852,7 @@ class Overlay:
                       "dictionary", "meeting_source", "meeting_mic",
                       "island_pos", "island_palette", "voice_threshold",
                       "silence_wait", "start_with_windows",
-                      "meeting_my_name", "meeting_speaker_ratio"):
+                      "meeting_speaker_ratio"):
             self.ui_events.put((action, value))
 
     def open_panel(self):
@@ -8866,10 +8921,6 @@ class Overlay:
                     config_set("meeting_mic", bool(value))
                     log(f"Micrófono en la reunión: "
                         f"{'sí' if value else 'no'}")
-                elif kind == "meeting_my_name":
-                    # Mismo saneado que al usarlo: sin asteriscos ni saltos
-                    # de línea, máx. 40. Vacío = «User N».
-                    config_set(kind, _clean_label(value))
                 elif kind == "meeting_speaker_ratio":
                     # Float finito 1..10; inválido/NaN/infinito no se guarda.
                     r = _ratio_cfg(value, default=False)

@@ -21,7 +21,7 @@ está adjunto en la release.*
   pequeña con la onda de tu voz. **Alt+E** cancela el dictado en curso.
 - **Reunión** — graba el **audio del sistema** (o solo el de una aplicación
   concreta, p. ej. Teams o el navegador) **y tu micrófono** en un `.wav` estéreo,
-  y transcribe la reunión **en vivo**. Separa a los hablantes en dos: **Tú** (tu
+  y transcribe la reunión **en vivo**. Separa a los hablantes en dos: **Yo** (tu
   micrófono) y **Remotos** (el audio del sistema). Al parar, identifica a cada
   participante remoto. La transcripción se guarda en `textos\` con el formato
   `**Nombre** [hh:mm:ss]: texto`.
@@ -37,13 +37,17 @@ Es automática y siempre activa. Al parar una reunión, Dicta separa a las perso
 del canal remoto (la voz que sale de tu sistema) y las etiqueta como **User 1**,
 **User 2**… Se hace en tu PC, con modelos de sherpa-onnx que se descargan la
 primera vez. En CPU tarda unos 6 minutos por cada hora de audio (medido en un Ryzen
-5 5500GT). Si falla, la reunión se queda con las etiquetas **Tú** y **Remotos**.
+5 5500GT). Si falla, la reunión se queda con las etiquetas **Yo** y **Remotos**.
 
-- **Tu nombre (opcional).** En **Ajustes → Reunión** puedes escribir tu nombre. Se
-  precarga como nombre de la voz del micrófono. Vacío = «Tú».
-- **Renombrar y fusionar.** En el bloque **Hablantes** del documento, cambia el
-  nombre de cada hablante con el campo de texto (p. ej. «User 1» → «Ana») o fusiona
-  dos que son la misma persona. El `.md` se regenera con los cambios.
+- **Tu voz es «Yo».** Lo que entra por tu micrófono aparece como **Yo** en la
+  transcripción, sin configurar nada.
+- **Solo quien habla.** Un hablante remoto aparece únicamente si tiene una
+  intervención real en la reunión.
+- **Renombrar y fusionar.** En el bloque **Hablantes**, debajo de la
+  transcripción, cambia el nombre de cualquier hablante, incluido «Yo», con su
+  campo de texto (p. ej. «User 1» → «Ana») y pulsa **Renombrar** o Intro. También
+  puedes fusionar dos que son la misma persona. El `.md` se regenera con los
+  cambios.
 - **Participantes.** El número de participantes se estima solo. El método puede
   sobresegmentar: a veces divide a una persona en dos. Corrígelo fusionando.
 - **Ediciones a mano.** Regenerar el `.md` (al renombrar, fusionar o al terminar
@@ -53,10 +57,10 @@ primera vez. En CPU tarda unos 6 minutos por cada hora de audio (medido en un Ry
 - **Límite.** La separación de varias personas en el canal remoto es automática
   y puede equivocarse: a veces divide a una persona en dos o mezcla a dos.
 - **Sensibilidad en vivo.** La clave `meeting_speaker_ratio` (por defecto 1,5, entre
-  1 y 10) ajusta cuándo «Tú» pasa a «Remotos» mientras se graba. Súbela si se
+  1 y 10) ajusta cuándo «Yo» pasa a «Remotos» mientras se graba. Súbela si se
   atribuyen de más al remoto. Sin campo en Ajustes: se edita en `dicta_config.json`.
 - **Reuniones largas.** Las de más de 4 horas no se identifican automáticamente:
-  se queda la transcripción en `textos\` con las etiquetas **Tú** y **Remotos**.
+  se queda la transcripción en `textos\` con las etiquetas **Yo** y **Remotos**.
 
 ## Cómo se usa (sin instalar nada)
 

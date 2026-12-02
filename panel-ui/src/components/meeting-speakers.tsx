@@ -22,13 +22,6 @@ export function hasBreak(v: string): boolean {
   return false
 }
 
-/** Sustituye saltos de línea y asteriscos por espacios. */
-export function clean(v: string): string {
-  let out = ""
-  for (const ch of v) out += hasBreak(ch) || ch === "*" ? " " : ch
-  return out
-}
-
 type T = (key: string, vars?: Record<string, string | number>) => string
 
 /** Devuelve el mensaje de error (en el idioma de la interfaz), o "" si la etiqueta es válida. */

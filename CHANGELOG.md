@@ -13,6 +13,21 @@ paquete portable descargable, así que siempre puedes volver a una anterior.
 
 ---
 
+## Sin publicar
+
+**Hablantes de reunión más simples.**
+
+**Qué cambió**
+
+- **Tu voz es «Yo»:** aparece así en la transcripción, y desaparece el campo
+  «Tu nombre» de **Ajustes → Reunión**.
+- **Solo quien habla:** los hablantes remotos aparecen únicamente si tienen una
+  intervención real.
+- **Renombrar:** cada hablante, incluido «Yo», se renombra en el bloque
+  **Hablantes**, debajo de la transcripción.
+
+---
+
 ## v1.2.0 — 2 de diciembre de 2026
 
 **Revisión de la interfaz del panel, sin cambiar su aspecto.**

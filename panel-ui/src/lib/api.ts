@@ -175,7 +175,6 @@ export interface AppState {
   hotkeys?: Hotkeys
   mic_test: MicTest
   meeting_mic: boolean
-  meeting_my_name?: string
   status: string
   status_kind: string
   st: string
