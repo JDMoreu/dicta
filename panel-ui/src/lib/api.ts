@@ -1,5 +1,7 @@
 export type Locale = "es" | "en"
 
+export type DictationState = "listening" | "transcribing" | "ready"
+
 export interface EngineOption {
   key: string
   label: string
@@ -157,9 +159,13 @@ export interface AppState {
   silence_wait: number
   paste_mode?: string
   paste_modes?: string[]
+  /** Nivel de entrada en vivo del micro (RMS lineal 0..1). */
   rms: number
+  /** Umbral de voz efectivo (voice_threshold / sens), lineal. */
   thr: number
   voice: boolean
+  /** Estado en vivo del dictado para la tarjeta de Dictado. */
+  dictation_state?: DictationState
   island_pos: string
   island_palette: string
   mic: number | string

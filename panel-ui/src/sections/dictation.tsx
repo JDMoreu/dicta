@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type CSSProperties } from "react"
 import { Icon } from "@/components/Icon"
 import { AudioPreview } from "@/components/audio-preview"
 import { SettingsGroup, SettingsRow, PaneHead, ValuePill, Hint, Spinner, Status, type StatusTone } from "@/components/app-ui"
 import { SelectField, type FieldOption } from "@/components/fields"
 import { meterColorVar, meterZone } from "@/lib/meter"
 import { Button } from "@/components/ui/button"
+import { Kbd } from "@/components/ui/kbd"
 import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
-import { fetchState } from "@/lib/api"
+import { fetchState, type AppState, type DictationState } from "@/lib/api"
 import {
   LANG_CODES,
   LANG_LABEL,
@@ -15,6 +16,7 @@ import {
   engineOptions,
   gpuDevices,
   gpuShortName,
+  hotkeyPretty,
   modelOptions,
 } from "@/lib/format"
 import { useLoadedApp } from "@/lib/store"
@@ -30,20 +32,60 @@ const meterPct = (db: number) =>
   )
 const linOfDb = (db: number) => Math.pow(10, db / 20)
 
-function useLiveMic() {
-  const [mic, setMic] = useState({ rms: 0, thr: 0, voice: false, has: false })
+/** Historial de amplitudes de la onda (la más nueva en el centro). */
+const WAVE_HISTORY = 8
+
+interface LiveMic {
+  rms: number
+  thr: number
+  voice: boolean
+  has: boolean
+  /** Estado en vivo del dictado (`dictation_state` de /state). */
+  dictation: DictationState
+  /** Amplitudes 0..1 de las últimas consultas, la más reciente primero. */
+  history: number[]
+}
+
+/** Si Dicta es anterior a `dictation_state`, se deduce de `st`. */
+function dictationOf(s: Pick<AppState, "dictation_state" | "st">): DictationState {
+  if (s.dictation_state) return s.dictation_state
+  if (s.st === "recording") return "listening"
+  if (s.st === "transcribing") return "transcribing"
+  return "ready"
+}
+
+/** Nivel → amplitud de la onda: −70 dB o menos es silencio, −20 dB llena. */
+const ampOf = (rms: number) =>
+  Math.max(0, Math.min(1, (dbOf(rms) + 70) / 50))
+
+/**
+ * Una sola consulta rápida a /state (cada 150 ms) para la tarjeta de estado
+ * y el medidor de «Entrada y umbral».
+ */
+function useLiveMic(initial: AppState): LiveMic {
+  const [mic, setMic] = useState<LiveMic>(() => ({
+    rms: 0,
+    thr: 0,
+    voice: false,
+    has: false,
+    dictation: dictationOf(initial),
+    history: Array(WAVE_HISTORY).fill(0),
+  }))
   useEffect(() => {
     let alive = true
     let timer = 0
     const tick = async () => {
       const s = await fetchState()
       if (alive && s) {
-        setMic({
-          rms: Number(s.rms) || 0,
+        const rms = Number(s.rms) || 0
+        setMic((prev) => ({
+          rms,
           thr: Number(s.thr) || 0,
           voice: !!s.voice,
           has: true,
-        })
+          dictation: dictationOf(s),
+          history: [ampOf(rms), ...prev.history].slice(0, WAVE_HISTORY),
+        }))
       }
       if (alive) timer = window.setTimeout(tick, 150)
     }
@@ -56,9 +98,8 @@ function useLiveMic() {
   return mic
 }
 
-function MicMeter() {
+function MicMeter({ live }: { live: LiveMic }) {
   const { state, t, send } = useLoadedApp()
-  const live = useLiveMic()
   const [dragDb, setDragDb] = useState<number | null>(null)
   const dragRef = useRef<number | null>(null)
   const boxRef = useRef<HTMLDivElement | null>(null)
@@ -276,6 +317,10 @@ function GpuRow() {
   )
 }
 
+/**
+ * «Probar la entrada» en la tarjeta de estado: botón principal con su ayuda;
+ * al probar, el resultado ocupa ese mismo hueco (mismos textos de siempre).
+ */
 function MicTest() {
   const { state, t, send } = useLoadedApp()
   const [open, setOpen] = useState(false)
@@ -295,23 +340,19 @@ function MicTest() {
 
   if (!open) {
     return (
-      <SettingsRow
-        icon="mic"
-        title={t("ui.testRowTitle")}
-        sub={t("ui.testRowHint")}
-        control={
-          <Button
-            type="button"
-            variant="secondary"
-            size="icon-sm"
-            className="size-8 rounded-lg"
-            aria-label={t("ui.testStart")}
-            onClick={() => void start()}
-          >
-            <Icon name="play" size={15} />
-          </Button>
-        }
-      />
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
+        <Button
+          type="button"
+          className="h-[34px] gap-[7px] rounded-[9px] px-[15px] text-fs-body font-semibold"
+          onClick={() => void start()}
+        >
+          <Icon name="play" size={13} />
+          {t("ui.testRowTitle")}
+        </Button>
+        <span className="text-fs-secondary text-text-2">
+          {t("ui.testRowHint")}
+        </span>
+      </div>
     )
   }
 
@@ -326,40 +367,39 @@ function MicTest() {
   const tone: StatusTone = active || peak < 0.05 || mt.silent ? "wait" : "ok"
 
   return (
-    <SettingsRow
-      stack
-      icon="mic"
-      title={active ? t("ui.testTitle") : t("ui.testDone")}
-      sub={
-        <Status tone={tone} className="text-fs-secondary">
-          {message}
-        </Status>
-      }
-      control={
-        <>
-          <Button
-            type="button"
-            variant="secondary"
-            size="icon-sm"
-            className="size-8 rounded-lg"
-            aria-label={t(active ? "ui.testStop" : "ui.testAgain")}
-            onClick={() => void start()}
-          >
-            <Icon name={active ? "stop" : "refresh"} size={14} />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="size-8 rounded-lg"
-            aria-label={t("ui.docClose")}
-            onClick={() => void close()}
-          >
-            <Icon name="x" size={14} />
-          </Button>
-        </>
-      }
-    >
+    <div className="flex w-full flex-col gap-3">
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="text-fs-body leading-[18px] font-semibold">
+            {active ? t("ui.testTitle") : t("ui.testDone")}
+          </div>
+          <Status tone={tone} className="text-fs-secondary">
+            {message}
+          </Status>
+        </div>
+        <Button
+          type="button"
+          variant="secondary"
+          size="icon-sm"
+          className="size-8 rounded-lg"
+          aria-label={t(active ? "ui.testStop" : "ui.testAgain")}
+          title={t(active ? "ui.testStop" : "ui.testAgain")}
+          onClick={() => void start()}
+        >
+          <Icon name={active ? "stop" : "refresh"} size={14} />
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="size-8 rounded-lg"
+          aria-label={t("ui.docClose")}
+          title={t("ui.docClose")}
+          onClick={() => void close()}
+        >
+          <Icon name="x" size={14} />
+        </Button>
+      </div>
       {active ? (
         <div className="flex items-center gap-2 text-fs-micro text-text-2">
           <Spinner className="size-3 text-primary" />
@@ -374,12 +414,195 @@ function MicTest() {
           noWave
         />
       ) : null}
-    </SettingsRow>
+    </div>
+  )
+}
+
+/** Paradas de la onda de la isla (DESIGN.md · Onda de voz). */
+const WAVE_STOPS: Record<"dark" | "light", Record<"cool" | "warm", string[]>> = {
+  dark: {
+    cool: ["#3DD9C4", "#5B9DFF", "#9B7BFF"],
+    warm: ["#FFC24A", "#FF7A6B", "#FF5FA2"],
+  },
+  light: {
+    cool: ["#0C917E", "#1F7FE0", "#6D46D6"],
+    warm: ["#C2760A", "#D6402F", "#C41E7A"],
+  },
+}
+
+function mixHex(a: string, b: string, k: number) {
+  const pa = [1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16))
+  const pb = [1, 3, 5].map((i) => parseInt(b.slice(i, i + 2), 16))
+  return (
+    "#" +
+    pa
+      .map((v, i) =>
+        Math.round(v + (pb[i] - v) * k)
+          .toString(16)
+          .padStart(2, "0"),
+      )
+      .join("")
+  )
+}
+
+function stopColor(stops: string[], k: number) {
+  return k < 0.5
+    ? mixHex(stops[0], stops[1], k * 2)
+    : mixHex(stops[1], stops[2], (k - 0.5) * 2)
+}
+
+const WAVE_BARS = 16
+/** Perfil de las cápsulas (orgánico, no simétrico), multiplicado por el nivel. */
+const WAVE_SHAPE = [0.28, 0.42, 0.62, 0.8, 0.55, 0.92, 1, 0.74, 0.86, 0.6, 0.95, 0.7, 0.48, 0.66, 0.38, 0.24]
+
+/**
+ * Onda grande de la tarjeta: las cápsulas de la isla con sus colores. Cada
+ * barra toma una de las últimas lecturas del nivel real de entrada (la más
+ * reciente en el centro) por su perfil; en silencio quedan puntos. Decorativa.
+ */
+function BigWave({ history, warm }: { history: number[]; warm: boolean }) {
+  const { state } = useLoadedApp()
+  const stops = WAVE_STOPS[state.theme === "dark" ? "dark" : "light"][warm ? "warm" : "cool"]
+  return (
+    <div
+      aria-hidden
+      className="flex h-(--wh) items-center gap-(--wg) [--wg:8px] [--wh:132px] [--ww:11px] @max-[760px]:[--wg:5px] @max-[760px]:[--wh:92px] @max-[760px]:[--ww:7px]"
+    >
+      {WAVE_SHAPE.map((shape, i) => {
+        const age = Math.floor(Math.abs(i - (WAVE_BARS - 1) / 2))
+        const amp = history[Math.min(age, history.length - 1)] || 0
+        const style: CSSProperties = {
+          height: `max(var(--ww), ${Math.round(amp * shape * 1000) / 10}%)`,
+          backgroundColor: stopColor(stops, i / (WAVE_BARS - 1)),
+        }
+        return (
+          <span
+            key={i}
+            className="w-(--ww) rounded-full transition-[height] duration-(--t-fast) ease-(--ease-out)"
+            style={style}
+          />
+        )
+      })}
+    </div>
+  )
+}
+
+function Keycaps({ spec }: { spec: string }) {
+  const { t, locale } = useLoadedApp()
+  const keys = String(spec || "").split("+").filter(Boolean)
+  if (!keys.length) {
+    return <span className="text-fs-secondary text-text-3">{t("ui.hkNone")}</span>
+  }
+  return (
+    <span className="flex items-center gap-[5px]">
+      {keys.map((k, i) => (
+        <span key={`${k}-${i}`} className="flex items-center gap-[5px]">
+          {i ? <span aria-hidden className="text-fs-secondary text-text-3">+</span> : null}
+          <Kbd className="h-[30px] min-w-[34px] rounded-lg bg-card px-[9px] font-sans text-fs-body font-semibold text-foreground shadow-[inset_0_0_0_1px_var(--input),inset_0_-2px_0_var(--input)]">
+            {hotkeyPretty(k, locale)}
+          </Kbd>
+        </span>
+      ))}
+    </span>
+  )
+}
+
+const fmtDb = (db: number) => {
+  const v = Math.round(db)
+  return `${v < 0 ? "−" : ""}${Math.abs(v)} dB`
+}
+
+/**
+ * Tarjeta de estado (propuesta C): lo primero que se ve. Estado real del
+ * dictado, idioma · motor · modelo, la onda con el nivel real de entrada, los
+ * atajos configurados, voz detectada / umbral y «Probar la entrada».
+ */
+function StatusCard({ live }: { live: LiveMic }) {
+  const { state, t, locale } = useLoadedApp()
+  const models = modelOptions(state)
+  const lang = state.language === "en" ? "en" : "es"
+  const context = [
+    LANG_LABEL[lang],
+    engineLabel(state.engine_resolved || state.engine || "cpu", locale),
+    models.find((m) => m.value === state.model)?.label || state.model,
+  ]
+    .filter(Boolean)
+    .join(" · ")
+
+  const dictation = live.has ? live.dictation : dictationOf(state)
+  const title = t(
+    dictation === "listening"
+      ? "ui.statusListening"
+      : dictation === "transcribing"
+        ? "ui.statusTranscribing"
+        : "ui.statusReady",
+  )
+  const sens = Math.max(0.2, Number(state.sens) || 1)
+  const thrLin =
+    live.has && live.thr > 0 ? live.thr : (Number(state.voice_threshold) || 0) / sens
+  const thrDb = dbOf(thrLin)
+  const voice = live.has ? live.voice : !!state.voice
+  const h = state.hotkeys || {}
+
+  return (
+    <section
+      aria-label={t("dict.cardAria")}
+      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-7 rounded-[20px] bg-card px-[34px] pt-[30px] pb-7 shadow-lift @max-[760px]:gap-[18px] @max-[760px]:px-6 @max-[760px]:pt-6 @max-[760px]:pb-[22px] @max-[560px]:grid-cols-1"
+    >
+      <div className="min-w-0">
+        <p className="truncate text-fs-body font-semibold text-text-2" title={context}>
+          {context}
+        </p>
+        <div role="status" aria-live="polite">
+          <h2 className="mt-2.5 font-display text-[40px] leading-[46px] font-semibold tracking-[-0.028em] @max-[760px]:text-[32px] @max-[760px]:leading-[38px]">
+            {title}
+          </h2>
+        </div>
+        <dl className="mt-5 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3.5 gap-y-2.5">
+          <dt>
+            <Keycaps spec={String(h.dictation ?? state.hotkey ?? "")} />
+          </dt>
+          <dd className="min-w-0">
+            <span className="block text-fs-row leading-5 font-semibold">{t("ui.dictateKey")}</span>
+            <span className="block text-fs-secondary text-text-2">{t("ui.dictateHint")}</span>
+          </dd>
+          <dt>
+            <Keycaps spec={String(h.cancel ?? state.cancel_key ?? "")} />
+          </dt>
+          <dd className="min-w-0">
+            <span className="block text-fs-row leading-5 font-semibold">{t("ui.cancelKey")}</span>
+            <span className="block text-fs-secondary text-text-2">{t("ui.cancelHint")}</span>
+          </dd>
+        </dl>
+      </div>
+
+      <div className="flex flex-col items-center gap-4 pr-1.5 @max-[560px]:pr-0">
+        <BigWave history={live.history} warm={dictation === "transcribing"} />
+        <div className="flex items-center gap-2.5 @max-[760px]:flex-col @max-[760px]:gap-1.5">
+          <span
+            className={cn(
+              "inline-flex h-[26px] items-center rounded-full px-3 text-fs-secondary font-semibold",
+              voice ? "bg-success/12 text-success" : "bg-secondary text-text-2",
+            )}
+          >
+            {t(voice ? "ui.micVoice" : "ui.micNoVoice")}
+          </span>
+          <span className="text-fs-secondary whitespace-nowrap text-text-2 tabular-nums">
+            {t("ui.micMeterThr")} {Number.isFinite(thrDb) ? fmtDb(thrDb) : "—"}
+          </span>
+        </div>
+      </div>
+
+      <div className="col-span-full mt-0.5 pt-5 shadow-[inset_0_1px_0_var(--border)]">
+        <MicTest />
+      </div>
+    </section>
   )
 }
 
 export function DictationSection() {
   const { state, t, send, patch, locale } = useLoadedApp()
+  const live = useLiveMic(state)
   const engines = engineOptions(state)
   const models = modelOptions(state)
 
@@ -395,11 +618,17 @@ export function DictationSection() {
     <>
       <PaneHead title={t("ui.secDictation")} hint={t("ui.secDictationHint")} />
 
-      <div className="space-y-3">
-        <SettingsGroup
-          title={t("ui.grpRecognition")}
-          hint={t("ui.grpRecognitionHint")}
-        >
+      <StatusCard live={live} />
+
+      <div className="mt-[30px] mb-3 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 px-0.5">
+        <h2 className="text-[15px] leading-5 font-semibold">{t("dict.settings")}</h2>
+        <span className="text-fs-secondary text-text-2">
+          {t("ui.grpRecognitionHint")}
+        </span>
+      </div>
+
+      <div className="grid items-stretch gap-4 @min-[760px]:grid-cols-2">
+        <SettingsGroup title={t("ui.grpRecognition")}>
           <SettingsRow
             icon="globe"
             title={t("ui.language")}
@@ -452,90 +681,85 @@ export function DictationSection() {
               />
             }
           />
-        </SettingsGroup>
-
-        <SettingsGroup>
           <SettingsRow
             icon="timer"
             title={t("ui.grpWait")}
             sub={t("ui.waitHint")}
-            narrowStack
+            below
             control={<WaitSlider />}
           />
         </SettingsGroup>
 
-        <SettingsGroup
-          title={t("ui.mic")}
-          hint={t("ui.micGroupHint")}
-        >
-          <SettingsRow
-            icon="mic"
-            title={t("ui.micDevice")}
-            sub={t("ui.micHint")}
-            control={
-              <SelectField
-                value={String(state.mic ?? "")}
-                options={state.mics.map((m) => ({
-                  value: String(m.idx),
-                  label: /asignador de sonido microsoft|microsoft sound mapper/i.test(
-                    m.name,
-                  )
-                    ? t("ui.micSystemDefault")
-                    : m.name,
-                }))}
-                ariaLabel={t("ui.micDevice")}
-                onChange={(v) => {
-                  patch({ mic: Number(v) })
-                  void send("mic", Number(v))
-                }}
-              />
-            }
-          />
-          <SettingsRow
-            icon="sliders"
-            title={t("ui.levelTitle")}
-            sub={t("ui.levelHint")}
-            narrowStack
-            control={<MicMeter />}
-          />
-          <MicTest />
-        </SettingsGroup>
+        <div className="grid content-start gap-4">
+          <SettingsGroup title={t("ui.mic")} hint={t("ui.micGroupHint")}>
+            <SettingsRow
+              icon="mic"
+              title={t("ui.micDevice")}
+              sub={t("ui.micHint")}
+              control={
+                <SelectField
+                  value={String(state.mic ?? "")}
+                  options={state.mics.map((m) => ({
+                    value: String(m.idx),
+                    label: /asignador de sonido microsoft|microsoft sound mapper/i.test(
+                      m.name,
+                    )
+                      ? t("ui.micSystemDefault")
+                      : m.name,
+                  }))}
+                  ariaLabel={t("ui.micDevice")}
+                  onChange={(v) => {
+                    patch({ mic: Number(v) })
+                    void send("mic", Number(v))
+                  }}
+                />
+              }
+            />
+            <SettingsRow
+              icon="sliders"
+              title={t("ui.levelTitle")}
+              sub={t("ui.levelHint")}
+              below
+              control={<MicMeter live={live} />}
+            />
+          </SettingsGroup>
 
-        <SettingsGroup title={t("ui.grpApp")}>
-          <SettingsRow
-            icon="power"
-            title={t("ui.autostartTitle")}
-            sub={t("ui.autostartHint")}
-            control={
-              <Switch
-                checked={!!state.start_with_windows}
-                aria-label={t("ui.autostartTitle")}
-                onCheckedChange={(on) => {
-                  patch({ start_with_windows: on })
-                  void send("start_with_windows", on)
-                }}
-                className="data-[state=unchecked]:bg-text-3/80"
-              />
-            }
-          />
-          <SettingsRow
-            icon="refresh"
-            title={t("ui.updAutoTitle")}
-            sub={t("ui.updAutoHint")}
-            control={
-              <Switch
-                checked={state.check_updates !== false}
-                aria-label={t("ui.checkUpdates")}
-                onCheckedChange={(on) => {
-                  patch({ check_updates: on })
-                  void send("check_updates", on)
-                  if (on) void send("check_update")
-                }}
-                className="data-[state=unchecked]:bg-text-3/80"
-              />
-            }
-          />
-        </SettingsGroup>
+          <SettingsGroup title={t("ui.grpApp")}>
+            <SettingsRow
+              icon="power"
+              title={t("ui.autostartTitle")}
+              sub={t("ui.autostartHint")}
+              control={
+                <Switch
+                  checked={!!state.start_with_windows}
+                  aria-label={t("ui.autostartTitle")}
+                  onCheckedChange={(on) => {
+                    patch({ start_with_windows: on })
+                    void send("start_with_windows", on)
+                  }}
+                  className="data-[state=unchecked]:bg-text-3/80"
+                />
+              }
+            />
+            <SettingsRow
+              icon="refresh"
+              title={t("ui.updAutoTitle")}
+              sub={t("ui.updAutoHint")}
+              control={
+                <Switch
+                  checked={state.check_updates !== false}
+                  aria-label={t("ui.checkUpdates")}
+                  onCheckedChange={(on) => {
+                    patch({ check_updates: on })
+                    void send("check_updates", on)
+                    if (on) void send("check_update")
+                  }}
+                  className="data-[state=unchecked]:bg-text-3/80"
+                />
+              }
+            />
+          </SettingsGroup>
+        </div>
       </div>
     </>
   )

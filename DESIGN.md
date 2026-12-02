@@ -76,7 +76,8 @@ Reglas de render (`dicta_ui.render_notch_rgba`):
   se elige en Apariencia, en el segmentado Sistema/Claro/Oscuro de la fila
   «Claro u oscuro» (monitor, sol y luna, con un pulgar deslizante).
 - **Raíl de seis secciones** (Dictado, Diccionario, Reunión, Audios y
-  documentos, Atajos de teclado, Apariencia) con el recuento de cada lista, y
+  documentos, Atajos de teclado, Apariencia), **solo iconos** desde la
+  propuesta C (ver «Desviaciones de la propuesta C»), y
   **filas agrupadas** dentro: azulejo de icono + título + ayuda, control a la
   derecha. Antes era una rejilla de tarjetas, y ocho bloques de «título + un
   control + aire» era justo lo que la hacía genérica: misma información, la
@@ -88,6 +89,38 @@ Reglas de render (`dicta_ui.render_notch_rgba`):
   anillo *hairline* en claro, obligatorio porque el blanco sobre `#F2F2F5` está
   a 1,09:1.
 - Arranque sin consola (`pythonw`); registro en `dicta.log`.
+
+### Propuesta C · «Producto con protagonismo»
+
+Dictado abre con una **tarjeta de estado** (lo más grande de la pantalla): el
+estado real del dictado (`dictation_state` de `/state`: Escuchando… /
+Transcribiendo… / Listo para escuchar), idioma · motor · modelo, la onda de la
+isla con el nivel real de entrada (`rms`; tonos fríos al escuchar, cálidos al
+transcribir, puntos en silencio), los atajos configurados (`hotkey`,
+`cancel_key`), «Voz detectada» / umbral (`thr`) y «Probar la entrada». Debajo,
+los ajustes en dos columnas (Reconocimiento | Micrófono + Aplicación), que
+pasan a una sola por debajo de 760 px de lienzo. El estado de la actualización
+y «Listo» suben a la cabecera de cada sección y Salir baja al pie del raíl
+(desaparece la barra inferior). El resto sigue este documento: superficies
+sólidas sin bordes, azul de acción, filas con azulejo.
+
+**Desviaciones de la propuesta C** (aceptadas a propósito):
+
+1. **Raíl solo iconos.** 64 px de ancho, sin etiquetas visibles ni recuentos.
+   Cada botón lleva su etiqueta en `aria-label` (lector de pantalla) y en
+   `title` (al pasar el ratón); la sección activa es una superficie sólida con
+   el icono en azul de acción. Se mantienen las seis secciones y su orden.
+2. **Tintes por hablante** en la reunión guardada: cada hablante tiene un
+   color discreto (fondo suave + texto oscuro en claro, al revés en oscuro)
+   en la transcripción, en la fila «Hablantes» y en el avatar del bloque de
+   renombrar. «Yo» es siempre el primero (azul); el resto, por orden de
+   primera intervención. Cinco tintes (`--spk-1..5-bg/-tx` en `index.css`):
+   es el único sitio donde aparecen colores fuera del azul de acción y de los
+   de estado. Texto sobre su tinte medido ≥ 6,3:1 en claro y oscuro.
+
+Además, el título de estado de la tarjeta (40 px; 32 px con el lienzo
+estrecho) y el de «Reunión guardada» (26 px) quedan fuera de los seis pasos
+tipográficos: son el foco de la propuesta y no se usan en ningún otro sitio.
 
 ## La isla de dictado
 

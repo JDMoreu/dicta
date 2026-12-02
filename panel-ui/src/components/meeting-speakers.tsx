@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { rpcRaw } from "@/lib/api"
 import { useApp } from "@/lib/store"
+import { speakerInitials, tintStyle } from "@/lib/transcript"
+import { cn } from "@/lib/utils"
 
 const MAX_LABEL = 40
 
@@ -55,13 +57,21 @@ export function SpeakersBlock({
   doc,
   diarizing = false,
   onChanged,
+  tintOf,
 }: {
   doc: string
   /** La reunión aún se está procesando: se avisa y se recarga al terminar. */
   diarizing?: boolean
   /** Se llama tras renombrar/fusionar para recargar el texto del documento. */
   onChanged: () => void
+  /**
+   * Propuesta C (Reunión): el bloque va dentro de su propio panel «Hablantes»
+   * (sin cabecera propia) y cada hablante lleva un avatar con su tinte (el
+   * mismo índice que en la transcripción).
+   */
+  tintOf?: (label: string) => number
 }) {
+  const panel = !!tintOf
   const { t } = useApp()
   const uid = useId()
   const alive = useRef(true)
@@ -219,15 +229,16 @@ export function SpeakersBlock({
     if (alive.current) setBusy(false)
   }
 
-  const head = (
+  const head = panel ? null : (
     <div className="mb-1.5 text-fs-micro font-medium tracking-[0.04em] text-text-3 uppercase">
       {t("spk.title")}
     </div>
   )
+  const wrap = panel ? undefined : "mt-3"
 
   if (diarizing) {
     return (
-      <div className="mt-3" aria-busy="true">
+      <div className={wrap} aria-busy="true">
         {head}
         <div role="status" className="flex items-center gap-2 py-1 text-fs-secondary text-text-2">
           <Spinner className="size-3" />
@@ -238,7 +249,7 @@ export function SpeakersBlock({
   }
   if (data.kind === "loading") {
     return (
-      <div className="mt-3" aria-busy="true">
+      <div className={wrap} aria-busy="true">
         {head}
         <div className="flex items-center gap-2 py-1 text-fs-secondary text-text-2">
           <Spinner className="size-3" />
@@ -256,7 +267,7 @@ export function SpeakersBlock({
   }
   if (data.kind === "error") {
     return (
-      <div className="mt-3">
+      <div className={wrap}>
         {head}
         <div
           role="alert"
@@ -279,7 +290,7 @@ export function SpeakersBlock({
   }
   if (data.kind === "none") {
     return (
-      <div className="mt-3">
+      <div className={wrap}>
         {head}
         <p className="text-fs-secondary text-text-2">
           {t("spk.none")}
@@ -294,7 +305,7 @@ export function SpeakersBlock({
   const same = !from || !into || from === into
 
   return (
-    <section className="mt-3" aria-label={t("spk.title")}>
+    <section className={wrap} aria-label={t("spk.title")}>
       {head}
       {conflict ? (
         <div
@@ -327,12 +338,22 @@ export function SpeakersBlock({
           </Button>
         </div>
       ) : null}
-      <ul className="space-y-2">
+      <ul className={panel ? "space-y-3" : "space-y-2"}>
         {ids.map((id) => {
           const inputId = `${uid}-${id}`
           const err = errs[id]
           return (
-            <li key={id}>
+            <li key={id} className={cn(panel && "flex items-center gap-2.5")}>
+              {panel ? (
+                <span
+                  aria-hidden
+                  className="mt-[25px] grid size-[30px] shrink-0 place-items-center self-start rounded-full text-[11px] font-bold"
+                  style={tintStyle(tintOf(labelOf(id)))}
+                >
+                  {speakerInitials(labelOf(id))}
+                </span>
+              ) : null}
+              <div className={cn(panel && "min-w-0 flex-1")}>
               <form
                 className="flex flex-wrap items-center gap-2"
                 onSubmit={(e) => {
@@ -342,7 +363,10 @@ export function SpeakersBlock({
               >
                 <label
                   htmlFor={inputId}
-                  className="w-full truncate text-fs-secondary font-medium text-text-2 sm:w-[34%] sm:max-w-[190px]"
+                  className={cn(
+                    "w-full truncate text-fs-secondary font-medium text-text-2",
+                    !panel && "sm:w-[34%] sm:max-w-[190px]",
+                  )}
                   title={labelOf(id)}
                 >
                   {labelOf(id)}
@@ -382,13 +406,14 @@ export function SpeakersBlock({
                   {err}
                 </p>
               ) : null}
+              </div>
             </li>
           )
         })}
       </ul>
 
       {ids.length > 1 ? (
-        <div className="mt-3 border-t border-border/60 pt-3">
+        <div className={cn("mt-3 border-t border-border/60 pt-3", panel && "-mx-4 mt-3.5 px-4")}>
           <div className="mb-1.5 text-fs-secondary font-medium text-text-2">
             {t("spk.mergeTitle")}
           </div>
@@ -403,7 +428,7 @@ export function SpeakersBlock({
               }}
               ariaLabel={t("spk.mergeFromAria")}
               placeholder={t("spk.from")}
-              className="w-[170px]"
+              className={panel ? "w-[140px]" : "w-[170px]"}
               disabled={busy}
             />
             <span aria-hidden className="text-fs-secondary text-text-3">
@@ -419,7 +444,7 @@ export function SpeakersBlock({
               }}
               ariaLabel={t("spk.mergeIntoAria")}
               placeholder={t("spk.into")}
-              className="w-[170px]"
+              className={panel ? "w-[140px]" : "w-[170px]"}
               disabled={busy}
             />
             <Button

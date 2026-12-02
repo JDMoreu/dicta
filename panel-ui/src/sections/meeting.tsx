@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Icon } from "@/components/Icon"
 import { AudioPreview } from "@/components/audio-preview"
 import { LevelBar } from "@/components/level-bar"
@@ -12,15 +12,18 @@ import {
 import { SelectField, type FieldOption } from "@/components/fields"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
-import { fetchState } from "@/lib/api"
-import { fmtTime, isDiarizingDoc } from "@/lib/format"
+import { SpeakersBlock } from "@/components/meeting-speakers"
+import { fetchDoc, fetchState } from "@/lib/api"
+import { docStem, fmtTime, isDiarizingDoc } from "@/lib/format"
 import { useLoadedApp } from "@/lib/store"
+import { parseTranscript, speakerOrder, tintStyle } from "@/lib/transcript"
 import { cn } from "@/lib/utils"
 
 const fileBase = (p?: string | null) =>
   p ? String(p).split(/[\\/]/).pop() || "" : ""
 
-function SourceRow() {
+/** `below`: el selector va bajo el título (columna estrecha de la reunión guardada). */
+function SourceRow({ below = false }: { below?: boolean }) {
   const { state, t, send, patch } = useLoadedApp()
   const m = state.meeting || {}
   const list = state.sources?.length
@@ -41,6 +44,7 @@ function SourceRow() {
       icon="monitor"
       title={t("ui.meetSource")}
       sub={t("ui.meetSourceHint")}
+      below={below}
       control={
         <div className="flex items-center gap-2">
           <span
@@ -444,16 +448,271 @@ function DoneCard({ onClose }: { onClose: () => void }) {
   )
 }
 
+/**
+ * Reunión guardada (propuesta C): el documento abierto. Arriba, la tarjeta con
+ * el .wav y los hablantes; debajo, la transcripción («Yo», «User N»…) con un
+ * tinte discreto por hablante y, al lado, Hablantes (renombrar y fusionar) y
+ * la fuente de audio.
+ */
+function SavedMeeting({ onClose }: { onClose: () => void }) {
+  const { state, t, send, setSection } = useLoadedApp()
+  const m = state.meeting || {}
+  const doc = fileBase(m.doc)
+  const wav = fileBase(m.wav)
+  const diarizing = isDiarizingDoc(m, doc)
+  const [text, setText] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState("")
+  const [noteTone, setNoteTone] = useState<"ok" | "err" | "wait">("wait")
+
+  // `rev` vuelve a pedir el .md (tras renombrar/fusionar o «Repetir»).
+  const [rev, setRev] = useState(0)
+  const load = useCallback(() => setRev((r) => r + 1), [])
+
+  useEffect(() => {
+    if (!doc) return
+    let alive = true
+    void fetchDoc(doc).then((txt) => {
+      if (!alive) return
+      if (txt === null) setFailed(true)
+      else {
+        setFailed(false)
+        setText(txt)
+      }
+    })
+    return () => {
+      alive = false
+    }
+  }, [doc, rev])
+
+  const lines = useMemo(() => parseTranscript(text || ""), [text])
+  const order = useMemo(() => speakerOrder(lines), [lines])
+  const tintOf = useCallback((label: string) => order.indexOf(label), [order])
+
+  const exportAs = async (kind: "md" | "txt" | "wav") => {
+    if (busy) return
+    setBusy(true)
+    setNote(t("ui.saveChoose"))
+    setNoteTone("wait")
+    const res = await send("export", { name: kind === "wav" ? wav : docStem(doc), kind })
+    setBusy(false)
+    if (res.ok === true && res.path) {
+      setNote(`${t("ui.saveDone")} ${res.path}`)
+      setNoteTone("ok")
+    } else if (res.ok === true && res.canceled) {
+      setNote(t("ui.saveCancel"))
+      setNoteTone("wait")
+    } else {
+      setNote(res.error ? String(res.error) : t("ui.saveFail"))
+      setNoteTone("err")
+    }
+  }
+
+  const exportBtn = (kind: "md" | "txt" | "wav", icon: string, label: string) => (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      disabled={busy}
+      className="h-8 gap-1.5 rounded-lg px-2.5 text-fs-body font-medium text-text-2"
+      aria-label={label}
+      title={label}
+      onClick={() => void exportAs(kind)}
+    >
+      <Icon name={icon} size={14} />.{kind}
+    </Button>
+  )
+
+  return (
+    <>
+      <PaneHead title={t("ui.meeting")} hint={t("ui.meetingHint")} />
+
+      <section
+        aria-label={t("ui.meetSaved")}
+        className="rounded-[20px] bg-card px-7 pt-6 pb-5 shadow-lift @max-[760px]:px-5"
+      >
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="grid size-[34px] shrink-0 place-items-center rounded-full bg-success/12 text-success">
+            <Icon name="check" size={16} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 className="font-display text-[26px] leading-8 font-semibold tracking-[-0.02em]">
+              {t("ui.meetSaved")}
+            </h2>
+            <p className="truncate text-fs-body text-text-2" title={doc}>
+              {doc}
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-0.5">
+            {exportBtn("md", "file-text", t("ui.dlDocMd"))}
+            {exportBtn("txt", "download", t("ui.dlDocTxt"))}
+            {wav ? exportBtn("wav", "file-audio", t("ui.dlAudio")) : null}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="ml-1 size-8 rounded-lg text-text-3"
+              aria-label={t("ui.docClose")}
+              title={t("ui.docClose")}
+              onClick={() => {
+                onClose()
+                void send("meeting", "dismiss")
+              }}
+            >
+              <Icon name="x" size={14} />
+            </Button>
+          </div>
+        </div>
+
+        {wav ? (
+          <div className="mt-5">
+            <AudioPreview name={wav} src={`/audio?name=${encodeURIComponent(wav)}`} />
+          </div>
+        ) : null}
+
+        <div className="mt-4 flex min-h-6 flex-wrap items-center gap-2 text-fs-secondary text-text-2">
+          {diarizing ? (
+            <span role="status" className="flex items-center gap-1.5">
+              <Spinner className="size-3" />
+              {t("spk.identifyingShort")}
+            </span>
+          ) : order.length ? (
+            <>
+              <span>{t("spk.title")}:</span>
+              {order.map((who, i) => (
+                <span
+                  key={who}
+                  className="inline-flex h-6 items-center rounded-full px-2.5 text-fs-secondary font-semibold"
+                  style={tintStyle(i)}
+                >
+                  {who}
+                </span>
+              ))}
+            </>
+          ) : null}
+          {note ? (
+            <Status tone={noteTone} className="ml-auto max-w-full truncate" title={note}>
+              {note}
+            </Status>
+          ) : null}
+        </div>
+      </section>
+
+      <div className="mt-4 grid items-start gap-4 @min-[760px]:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] @min-[760px]:items-stretch">
+        <SettingsGroup
+          title={t("ui.docTranscript")}
+          action={
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="-my-1 h-7 gap-1.5 rounded-md px-2 text-fs-secondary text-text-2"
+              onClick={() => {
+                setSection("audios")
+                window.setTimeout(
+                  () =>
+                    window.dispatchEvent(
+                      new CustomEvent("dicta:focus-doc", { detail: doc }),
+                    ),
+                  120,
+                )
+              }}
+            >
+              <Icon name="file-text" size={13} />
+              {t("ui.meetOpen")}
+            </Button>
+          }
+        >
+          {failed ? (
+            <div className="flex flex-wrap items-center gap-2 px-4 pb-4 text-fs-secondary text-destructive">
+              {t("ui.docLoadFail")}
+              <button
+                type="button"
+                className="font-medium underline underline-offset-2"
+                onClick={load}
+              >
+                {t("ui.testAgain")}
+              </button>
+            </div>
+          ) : text === null ? (
+            <div className="flex items-center gap-2 px-4 pb-4 text-fs-secondary text-text-2">
+              <Spinner className="size-3" />
+              {t("ui.docLoading")}
+            </div>
+          ) : (
+            <div
+              role="region"
+              tabIndex={0}
+              aria-label={t("ui.docTranscript")}
+              className="max-h-[560px] min-h-[260px] overflow-auto overscroll-contain px-4 pb-2.5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset @max-[760px]:max-h-[360px] @max-[760px]:min-h-0"
+            >
+              {lines.map((l, i) =>
+                l.kind === "turn" ? (
+                  <p
+                    key={i}
+                    className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 gap-y-1 border-border/60 py-[11px] text-fs-body leading-5 [&+p]:border-t"
+                  >
+                    <span
+                      className="inline-flex h-[22px] items-center justify-self-start rounded-full px-[9px] text-fs-secondary font-semibold"
+                      style={tintStyle(tintOf(l.who))}
+                    >
+                      {l.who}
+                    </span>
+                    <span className="self-center text-fs-micro text-text-3 tabular-nums">
+                      {l.ts}
+                    </span>
+                    <span className="col-span-full">{l.text}</span>
+                  </p>
+                ) : (
+                  <p
+                    key={i}
+                    className="border-border/60 py-[11px] text-fs-secondary text-text-2 [&+p]:border-t"
+                  >
+                    {l.text}
+                  </p>
+                ),
+              )}
+            </div>
+          )}
+        </SettingsGroup>
+
+        <div className="grid content-start gap-4">
+          <SettingsGroup title={t("spk.title")}>
+            <div className="px-4 pb-4">
+              <SpeakersBlock
+                doc={doc}
+                diarizing={diarizing}
+                onChanged={load}
+                tintOf={tintOf}
+              />
+            </div>
+          </SettingsGroup>
+          <SettingsGroup>
+            <SourceRow below />
+            <MeetingMicRow />
+          </SettingsGroup>
+        </div>
+      </div>
+    </>
+  )
+}
+
 export function MeetingSection() {
   const { state, t } = useLoadedApp()
   const m = state.meeting || {}
   // Reunión cerrada por el usuario: su estado "identificando" no reaparece.
   const [closedDoc, setClosedDoc] = useState("")
   const curDoc = fileBase(m.doc)
+  const diarizing = isDiarizingDoc(m, curDoc) && closedDoc !== curDoc
   const finished =
-    m.status === "guardada" ||
-    m.status === "cancelada" ||
-    (isDiarizingDoc(m, curDoc) && closedDoc !== curDoc)
+    m.status === "guardada" || m.status === "cancelada" || diarizing
+
+  // Propuesta C: la reunión guardada se abre como documento (transcripción
+  // con un tinte por hablante y el bloque Hablantes al lado).
+  if (!m.active && curDoc && closedDoc !== curDoc && (m.status === "guardada" || diarizing)) {
+    return <SavedMeeting onClose={() => setClosedDoc(curDoc)} />
+  }
 
   return (
     <>

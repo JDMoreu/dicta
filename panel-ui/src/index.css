@@ -41,6 +41,19 @@
   --meter-5: #d94a24;
   --meter-6: #c1121f;
 
+  /* Tintes por hablante de la propuesta C (Reunión): un color discreto por
+     hablante, «Yo» siempre el primero. Texto sobre su fondo ≥ 4,5:1. */
+  --spk-1-bg: #e8f1fe;
+  --spk-1-tx: #0b4f9e;
+  --spk-2-bg: #ddf3ef;
+  --spk-2-tx: #0b6156;
+  --spk-3-bg: #fbefe1;
+  --spk-3-tx: #8a3e00;
+  --spk-4-bg: #efeafd;
+  --spk-4-tx: #5236b8;
+  --spk-5-bg: #fce8f1;
+  --spk-5-tx: #9b1d58;
+
   --surface-2: #f5f5f7;
   --surface-3: #ebebef;
   --text-2: #52525a;
@@ -114,6 +127,17 @@
   --meter-4: #ff9f0a;
   --meter-5: #ff6b2c;
   --meter-6: #ff3b30;
+
+  --spk-1-bg: #16294a;
+  --spk-1-tx: #a9cbff;
+  --spk-2-bg: #10302c;
+  --spk-2-tx: #7fdccb;
+  --spk-3-bg: #2c2113;
+  --spk-3-tx: #ffc27a;
+  --spk-4-bg: #241c3f;
+  --spk-4-tx: #c7b6ff;
+  --spk-5-bg: #34162a;
+  --spk-5-tx: #ffb0d4;
 
   --surface-2: #1c1c1c;
   --surface-3: #262626;

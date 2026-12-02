@@ -8677,10 +8677,21 @@ class Overlay:
                 # detecta; ctrl+v / ctrl+shift+v / shift+insert fuerzan la
                 # combinacion; type TECLEA el texto como entrada real.
                 "paste_modes": list(PASTE_MODES),
+                # Entrada EN VIVO del micro (el flujo mide siempre, dictes o
+                # no): `rms` es el nivel actual (0..1, RMS lineal), `thr` el
+                # umbral efectivo (= voice_threshold / sens) y `voice` si el
+                # nivel lo supera. Los usa la tarjeta de estado del Dictado.
                 "rms": round(float(getattr(app, "rms", 0.0)), 6),
                 "thr": round(float(getattr(app, "thr", 0.0)), 6),
                 "voice": bool(getattr(app, "rms", 0.0) >
                               getattr(app, "thr", 1.0)),
+                # Estado EN VIVO del dictado para la tarjeta del panel, con
+                # tres valores: "listening" (grabando), "transcribing"
+                # (procesando lo dictado) o "ready" (en reposo; también tras
+                # cancelar). `st` sigue dando el estado interno sin traducir.
+                "dictation_state": ("listening" if st == "recording" else
+                                    "transcribing" if st == "transcribing"
+                                    else "ready"),
                 "island_pos": getattr(app, "island_pos", "top"),
                 "island_palette": getattr(app, "island_palette", "grafito"),
                 "mic": self.mic.device if self.mic else None,

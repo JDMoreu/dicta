@@ -334,6 +334,8 @@ export const I18N: Record<Locale, Record<string, unknown>> = {
     "spk.errBreak": "El nombre no puede tener saltos de línea.",
     "spk.errStar": "El nombre no puede llevar asteriscos.",
     "spk.errMax": "Máximo {n} caracteres.",
+    "dict.cardAria": "Estado del dictado",
+    "dict.settings": "Ajustes del dictado",
     "keyNames": {
       "alt": "Alt",
       "ctrl": "Ctrl",
@@ -675,6 +677,8 @@ export const I18N: Record<Locale, Record<string, unknown>> = {
     "spk.errBreak": "The name cannot contain line breaks.",
     "spk.errStar": "The name cannot contain asterisks.",
     "spk.errMax": "{n} characters at most.",
+    "dict.cardAria": "Dictation status",
+    "dict.settings": "Dictation settings",
     "keyNames": {
       "alt": "Alt",
       "ctrl": "Ctrl",

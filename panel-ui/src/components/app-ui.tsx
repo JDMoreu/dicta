@@ -6,6 +6,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { Icon } from "@/components/Icon"
+import { TopActions } from "@/components/top-actions"
 import { cn } from "@/lib/utils"
 
 export function PaneHead({
@@ -17,19 +18,23 @@ export function PaneHead({
   hint?: string
   children?: ReactNode
 }) {
+  // Propuesta C: título y ayuda en una línea; a la derecha, el estado de la
+  // actualización y «Listo» (antes en el pie de la ventana).
   return (
-    <div className="mb-4 flex items-end justify-between gap-4 px-0.5">
-      <div className="min-w-0">
-        <h1 className="font-display text-fs-display leading-7 font-semibold tracking-[-0.012em]">
+    <div
+      data-pane-head
+      className="mb-[18px] flex min-h-9 flex-wrap items-center gap-x-3.5 gap-y-2"
+    >
+      <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3.5 gap-y-0.5">
+        <h1 className="font-display text-fs-display leading-7 font-semibold tracking-[-0.015em]">
           {title}
         </h1>
         {hint ? (
-          <p className="mt-0.5 text-fs-secondary leading-4 text-muted-foreground">
-            {hint}
-          </p>
+          <p className="text-fs-body leading-5 text-text-2">{hint}</p>
         ) : null}
+        {children}
       </div>
-      {children}
+      <TopActions />
     </div>
   )
 }
@@ -111,6 +116,7 @@ export function SettingsRow({
   className,
   stack,
   narrowStack,
+  below,
 }: {
   icon: string
   title: ReactNode
@@ -122,6 +128,8 @@ export function SettingsRow({
   stack?: boolean
   /** Con poco ancho (ventana mínima) el control baja bajo el título. */
   narrowStack?: boolean
+  /** El control va siempre en su propia línea, a todo el ancho (columnas). */
+  below?: boolean
 }) {
   if (stack) {
     return (
@@ -149,6 +157,7 @@ export function SettingsRow({
       className={cn(
         "flex min-h-[56px] items-center gap-3 px-4 py-2.5",
         narrowStack && "@max-[640px]:flex-wrap",
+        below && "flex-wrap",
         className,
       )}
     >
@@ -166,6 +175,7 @@ export function SettingsRow({
           className={cn(
             "flex shrink-0 items-center gap-2",
             narrowStack && "@max-[640px]:basis-full @max-[640px]:pl-11 @max-[640px]:*:w-full",
+            below && "basis-full pb-1 pl-11 *:w-full",
           )}
         >
           {control}
