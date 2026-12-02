@@ -160,7 +160,13 @@ function MediaCard({
       await refresh()
     } else {
       renameDone.current = false
-      setRenameErr(res.error === "exists" ? t("ui.docExists") : t("ui.docRenameFail"))
+      setRenameErr(
+        res.error === "exists"
+          ? t("ui.docExists")
+          : res.error === "locked" && typeof res.message === "string" && res.message
+            ? res.message.slice(0, 240)
+            : t("ui.docRenameFail"),
+      )
       window.setTimeout(() => {
         renameInput.current?.focus()
         renameInput.current?.select()

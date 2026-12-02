@@ -7,20 +7,27 @@ Aquí tienes, **de la versión más nueva a la más antigua**, qué cambió en c
 una, por qué y qué se solucionó. Cada versión publicada en GitHub conserva su
 paquete portable descargable, así que siempre puedes volver a una anterior.
 
-- **Última versión publicada:** v1.0.1
+- **Última versión publicada:** v1.1.0
 - **Cómo se usa:** descarga el ZIP portable de la release, descomprímelo y abre
   `dicta.exe`. No hace falta instalar Python, ni Chrome, ni nada más.
 
 ---
 
-## Sin publicar
+## v1.1.0 — 2 de diciembre de 2026
 
 **Identificación de hablantes en reuniones y pistas separadas por canal.**
 
 **Qué cambió**
 
+- **La app ya no se congela al identificar hablantes.** La identificación corre en
+  un proceso aparte, con prioridad baja. Antes, durante unos segundos la
+  interfaz y los atajos quedaban bloqueados.
+- **Renombrar y fusionar** espera unos segundos si un archivo de la reunión está
+  abierto (por ejemplo, reproduciéndose) en vez de fallar. Si sigue ocupado, avisa.
 - Al terminar una reunión, Dicta identifica a los participantes del canal remoto
   (User 1, User 2…) con modelos locales. Es automática y siempre activa.
+- Umbral de identificación fijado en 0,8: en una reunión real, 0,5 separaba a una
+  misma persona en 19 hablantes.
 - Se guarda una pista por canal (`audios\reunion-<stamp>.pistas.flac`, 16 kHz,
   sistema a la izquierda y micro a la derecha) para separar «Tú» de «Remotos».
 - **Marcas de tiempo corregidas:** la transcripción se desfasaba unos 69 s por hora.

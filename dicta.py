@@ -39,6 +39,69 @@ import threading
 import time
 import urllib.request
 
+# ------------------------------------------------ modo hijo: diarización
+# La diarización (sherpa-onnx) retiene el GIL de Python durante TODO el
+# cálculo (medido: un latido de 5 ms se retrasaba 39 s de 39,6 s), así que en
+# un hilo de la app congelaba el panel y los atajos. Por eso corre en un
+# PROCESO HIJO: este mismo programa (dicta.exe congelado, o el python del
+# venv con dicta.py) lanzado con
+#   --diarizar-job <entrada.npy> <salida.json> <models_dir> <n|""> <umbral>
+# Este modo se atiende AQUÍ, antes de importar sounddevice, Tk o el panel:
+# no abre ventanas ni escribe en dicta.log. Lee el canal del sistema
+# (float32 mono, 16 kHz) del .npy, diariza y escribe de forma atómica
+# {"ok": true, "turns": [...]} (código 0) o {"ok": false, "error": ...}
+# (código 1). Si ni siquiera puede escribir el JSON, sale con código 2.
+DIARIZE_JOB_ARG = "--diarizar-job"
+
+
+def _diarize_job_main(argv) -> int:
+    """Punto de entrada del proceso hijo de diarización (ver arriba)."""
+    out_path = argv[1] if len(argv) > 1 else None
+
+    def write(payload):
+        tmp = f"{out_path}.{os.getpid()}.tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(payload, fh)
+            os.replace(tmp, out_path)
+            return True
+        except Exception:
+            try:
+                os.remove(tmp)
+            except Exception:
+                pass
+            return False
+
+    try:
+        if len(argv) != 5:
+            raise ValueError(f"se esperaban 5 argumentos, llegaron {len(argv)}")
+        in_path, _out, models_dir, n_arg, thr_arg = argv
+        n_speakers = int(n_arg) if n_arg.strip() else None
+        threshold = float(thr_arg)
+        import numpy as _np
+        samples = _np.load(in_path, allow_pickle=False)
+        if samples.dtype != _np.float32 or samples.ndim != 1:
+            raise ValueError("el .npy debe ser float32 mono")
+        import diarizacion
+        t_a = time.monotonic()
+        turns = diarizacion.diarize_samples(
+            samples, sr=16000, n_speakers=n_speakers, threshold=threshold,
+            models_dir=models_dir) or []
+        ok = write({"ok": True, "turns": turns,
+                    "seconds": round(time.monotonic() - t_a, 3)})
+        return 0 if ok else 2
+    except BaseException as e:                # también KeyboardInterrupt
+        if out_path is None:
+            return 2
+        ok = write({"ok": False, "error": type(e).__name__,
+                    "message": str(e)[:500]})
+        return 1 if ok else 2
+
+
+if __name__ == "__main__" and len(sys.argv) > 1 \
+        and sys.argv[1] == DIARIZE_JOB_ARG:
+    sys.exit(_diarize_job_main(sys.argv[2:]))
+
 import numpy as np
 import sounddevice as sd
 import soundfile as sf
@@ -231,7 +294,7 @@ SERVER_LOG = os.path.join(SCRIPT_DIR, "whisper_server.log")
 # aqui sale `/state.version` (el panel la pinta como vX.Y.Z) y el log de
 # arranque. El comparador de actualizaciones tambien la usa. `APP_VERSION` se
 # conserva como alias por compatibilidad.
-VERSION = "1.0.10"
+VERSION = "1.1.0"
 APP_VERSION = VERSION
 WHISPER_EXE = os.path.join(RESOURCE_DIR, "whisper_bin", "Release", "whisper-cli.exe")
 # Motores GPU: cada backend vive en su carpeta con su whisper-server + DLLs.
@@ -1508,6 +1571,14 @@ def shutdown_service(reason="salida"):
         _TRANSIENT_PIDS.clear()
     for pid in pend:
         _kill_pid(pid)
+    # 1b) Diarizaciones en curso (procesos hijos de sherpa-onnx): se matan y
+    #     se esperan; la reunión se queda con su .md por canal.
+    try:
+        n = stop_diarize_children()
+        if n:
+            log(f"Cierre limpio: detenida(s) {n} diarización(es) en curso.")
+    except Exception:
+        pass
     # 2) Reunión en curso: para captura/mezcla y cierra el .wav/.md.
     try:
         if getattr(_meeting, "request_stop", None):
@@ -3538,17 +3609,33 @@ def _write_atomic(path: str, text: str, tries: int = 5,
             pass
 
 
-def _replace_retry(src: str, dst: str, tries: int = 5,
-                   delay: float = 0.2) -> None:
-    """os.replace con reintentos ante PermissionError (fichero abierto)."""
-    for i in range(tries):
+RENAME_RETRY_S = 5.0     # cuánto se insiste con un fichero abierto
+RENAME_LOCKED_MSG = ("Un archivo de la reunión está abierto (¿reproducción?). "
+                     "Detén la reproducción e inténtalo de nuevo.")
+
+
+def _replace_retry(src: str, dst: str, budget_s: float = None,
+                   delay: float = 0.1, max_delay: float = 1.0) -> None:
+    """os.replace con reintentos ante PermissionError (fichero abierto).
+
+    En Windows mover un fichero que otro tiene abierto (el reproductor del
+    panel con el .wav, el antivirus) da WinError 32. Se reintenta durante
+    hasta `budget_s` segundos (RENAME_RETRY_S) con espera creciente (0,1 s,
+    0,2 s, 0,4 s... hasta `max_delay`); si sigue bloqueado, se relanza el
+    PermissionError.
+    """
+    budget_s = RENAME_RETRY_S if budget_s is None else budget_s
+    deadline = time.monotonic() + budget_s
+    while True:
         try:
             os.replace(src, dst)
             return
         except PermissionError:
-            if i == tries - 1:
+            left = deadline - time.monotonic()
+            if left <= 0:
                 raise
-            time.sleep(delay * (i + 1))
+            time.sleep(min(delay, left))
+            delay = min(delay * 2, max_delay)
 
 
 def _move_group(pairs) -> None:
@@ -3879,16 +3966,26 @@ def _diarize_meeting(doc_path, pistas_path, t0, segments, n_speakers=None,
         sys_track, sr = _read_left_channel(pistas_path)
         if sys_track is None:
             return False
+        extra = {}
         if diarize_fn is None:
-            # Import perezoso: sherpa-onnx solo se carga al usarlo.
-            import diarizacion
-            diarize_fn = diarizacion.diarize_samples
+            # En un PROCESO HIJO (ver `_diarize_in_child`): sherpa-onnx
+            # retiene el GIL y en un hilo congelaba la app. Este proceso
+            # nunca importa sherpa_onnx. Con `doc_path` el hijo se mata si el
+            # .md desaparece (borrado o renombrado) mientras calcula.
+            diarize_fn = _diarize_in_child
+            extra["doc_path"] = doc_path
         t_a = time.monotonic()
-        # La primera vez, diarize_samples descarga los modelos a MODEL_DIR.
         n_audio = len(sys_track)
-        turns = diarize_fn(sys_track, sr=int(sr), n_speakers=n_speakers,
-                           models_dir=MODEL_DIR) or []
-        del sys_track
+        try:
+            turns = diarize_fn(sys_track, sr=int(sr), n_speakers=n_speakers,
+                               threshold=DIARIZE_THRESHOLD,
+                               models_dir=MODEL_DIR, **extra) or []
+        except DiarizeCancelled as e:
+            log(f"Reunión hablantes: diarización cancelada ({e}); se queda "
+                f"el .md por canal.")
+            return False
+        finally:
+            del sys_track
         log(f"Reunión hablantes: {len(turns)} turnos, "
             f"{len({t.get('speaker') for t in turns})} hablantes remotos en "
             f"{time.monotonic() - t_a:.1f} s ({n_audio / sr:.0f} s de "
@@ -3943,6 +4040,259 @@ def _read_left_channel(pistas_path: str):
             pos += len(blk)
             del blk
     return (out[:pos] if pos < frames else out), sr
+
+
+# ------------------------------------- diarización en un proceso hijo
+# El hijo es este mismo programa con DIARIZE_JOB_ARG (ver `_diarize_job_main`
+# al principio del fichero). Va sin ventana y con prioridad «por debajo de lo
+# normal» para que el sistema no lo ahogue ni él ahogue al resto. El padre
+# espera SONDEANDO (nunca un join bloqueante) y lo mata si la app se cierra,
+# si el .md desaparece o si pasa del tiempo límite.
+_DIARIZE_CREATIONFLAGS = 0x08000000 | 0x00004000   # NO_WINDOW | BELOW_NORMAL
+DIARIZE_TIMEOUT_FACTOR = 3.0      # tiempo límite = 3 × duración del audio...
+DIARIZE_TIMEOUT_MIN_S = 60.0      # ...pero nunca menos (arranque del hijo)
+# Umbral de agrupación de sherpa-onnx (FastClustering). Calibrado en una
+# reunión real: con 0,5 salían 19 hablantes (sobresegmentación); con 0,8, 4
+# hablantes (todos con más de 20 s) y 2 en el control.
+DIARIZE_THRESHOLD = 0.8
+_DIARIZE_POLL_S = 0.25
+_DIARIZE_TMP_PREFIX = "diarizar-"
+_DIARIZE_STOP = threading.Event()  # la app se cierra: no lanzar ni esperar
+_DIARIZE_CHILDREN = {}             # pid -> Popen de los hijos vivos
+_DIARIZE_CHILDREN_LOCK = threading.Lock()
+_diarize_job_handle = None         # Job object de Windows (ver abajo)
+
+
+class DiarizeCancelled(Exception):
+    """La diarización se canceló (cierre de la app o .md desaparecido)."""
+
+
+class DiarizeChildError(RuntimeError):
+    """El proceso hijo de diarización falló (error, sin resultado, tiempo)."""
+
+
+def _diarize_child_cmd(args):
+    """Comando del hijo: dicta.exe congelado, o el python actual + dicta.py."""
+    if _frozen():
+        return [sys.executable, DIARIZE_JOB_ARG, *args]
+    return [sys.executable, os.path.abspath(__file__), DIARIZE_JOB_ARG, *args]
+
+
+def _diarize_kill_on_close(proc) -> None:
+    """Mete al hijo en un Job object «matar al cerrar»: si dicta muere de
+    golpe (sin pasar por `shutdown_service`), Windows mata también al hijo y
+    no queda un proceso de diarización huérfano. Si falla, no pasa nada: el
+    cierre limpio ya lo mata."""
+    global _diarize_job_handle
+    if os.name != "nt":
+        return
+    try:
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        if _diarize_job_handle is None:
+            k32.CreateJobObjectW.restype = wintypes.HANDLE
+            k32.CreateJobObjectW.argtypes = (ctypes.c_void_p, wintypes.LPCWSTR)
+            job = k32.CreateJobObjectW(None, None)
+            if not job:
+                return
+
+            class _BASIC(ctypes.Structure):
+                _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64),
+                            ("PerJobUserTimeLimit", ctypes.c_int64),
+                            ("LimitFlags", wintypes.DWORD),
+                            ("MinimumWorkingSetSize", ctypes.c_size_t),
+                            ("MaximumWorkingSetSize", ctypes.c_size_t),
+                            ("ActiveProcessLimit", wintypes.DWORD),
+                            ("Affinity", ctypes.c_size_t),
+                            ("PriorityClass", wintypes.DWORD),
+                            ("SchedulingClass", wintypes.DWORD)]
+
+            class _IO(ctypes.Structure):
+                _fields_ = [(n, ctypes.c_uint64) for n in (
+                    "ReadOperationCount", "WriteOperationCount",
+                    "OtherOperationCount", "ReadTransferCount",
+                    "WriteTransferCount", "OtherTransferCount")]
+
+            class _EXT(ctypes.Structure):
+                _fields_ = [("BasicLimitInformation", _BASIC),
+                            ("IoInfo", _IO),
+                            ("ProcessMemoryLimit", ctypes.c_size_t),
+                            ("JobMemoryLimit", ctypes.c_size_t),
+                            ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                            ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+            info = _EXT()
+            info.BasicLimitInformation.LimitFlags = 0x2000  # KILL_ON_JOB_CLOSE
+            k32.SetInformationJobObject.argtypes = (
+                wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
+            if not k32.SetInformationJobObject(job, 9, ctypes.byref(info),
+                                               ctypes.sizeof(info)):
+                k32.CloseHandle(job)
+                return
+            _diarize_job_handle = job
+        k32.AssignProcessToJobObject.argtypes = (wintypes.HANDLE,
+                                                 wintypes.HANDLE)
+        k32.AssignProcessToJobObject(_diarize_job_handle, int(proc._handle))
+    except Exception:
+        pass
+
+
+def _diarize_tmp_dir() -> str:
+    """SCRIPT_DIR/.tmp: datos de la app, nunca textos/ ni audios/."""
+    d = os.path.join(SCRIPT_DIR, ".tmp")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def _clean_stale_diarize_tmp(max_age_s: float = 3600.0) -> int:
+    """Borra .npy/.json de diarizaciones que murieron con la app (>1 h)."""
+    n = 0
+    try:
+        d = os.path.join(SCRIPT_DIR, ".tmp")
+        now = time.time()
+        for f in os.listdir(d):
+            if not f.startswith(_DIARIZE_TMP_PREFIX):
+                continue
+            p = os.path.join(d, f)
+            try:
+                if now - os.path.getmtime(p) > max_age_s:
+                    os.remove(p)
+                    n += 1
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return n
+
+
+def _kill_diarize_child(proc, wait_s: float = 10.0) -> None:
+    """Mata el hijo y lo ESPERA (no deja el .npy abierto ni un zombi)."""
+    try:
+        if proc.poll() is None:
+            proc.kill()
+    except Exception:
+        pass
+    try:
+        proc.wait(timeout=wait_s)
+    except Exception:
+        pass
+
+
+def stop_diarize_children(wait_s: float = 5.0) -> int:
+    """Cierre de la app: no se lanzan más hijos y se matan los vivos."""
+    _DIARIZE_STOP.set()
+    with _DIARIZE_CHILDREN_LOCK:
+        procs = list(_DIARIZE_CHILDREN.values())
+    for p in procs:
+        _kill_diarize_child(p, wait_s)
+    return len(procs)
+
+
+def _diarize_in_child(samples, sr=16000, n_speakers=None,
+                      threshold=DIARIZE_THRESHOLD, models_dir=None,
+                      doc_path=None, timeout_s=None):
+    """Diariza `samples` (mono) en un proceso hijo y devuelve los turnos.
+
+    Mismo contrato que `diarizacion.diarize_samples`. Lanza
+    `DiarizeCancelled` si la app se cierra o `doc_path` deja de existir
+    mientras calcula, y `DiarizeChildError` si el hijo falla, termina sin
+    JSON o pasa del tiempo límite (en esos casos se le mata y se le espera).
+    Los temporales (.npy y .json en SCRIPT_DIR/.tmp) se borran SIEMPRE.
+    """
+    models_dir = MODEL_DIR if models_dir is None else models_dir
+    if _DIARIZE_STOP.is_set():
+        raise DiarizeCancelled("la app se está cerrando")
+    samples = np.asarray(samples, dtype=np.float32)
+    if samples.ndim != 1:
+        raise ValueError("Se requiere audio mono")
+    if int(sr) != 16000:
+        import diarizacion           # sin sherpa: solo el remuestreo
+        samples = diarizacion._resample_16k(samples, int(sr))
+    duration = len(samples) / 16000.0
+    if timeout_s is None:
+        timeout_s = max(DIARIZE_TIMEOUT_MIN_S,
+                        DIARIZE_TIMEOUT_FACTOR * duration)
+    # Los modelos se descargan AQUÍ (red y disco, sin sherpa) para que el
+    # tiempo límite del hijo mida solo el cálculo. Ya presentes: no hace nada.
+    import diarizacion
+    diarizacion.ensure_diarization_models(models_dir)
+    tmp_dir = _diarize_tmp_dir()
+    _clean_stale_diarize_tmp()
+    stem = os.path.join(tmp_dir, f"{_DIARIZE_TMP_PREFIX}{os.getpid()}-"
+                                 f"{uuid.uuid4().hex[:12]}")
+    in_path, out_path = stem + ".npy", stem + ".json"
+    proc = None
+    try:
+        np.save(in_path, np.ascontiguousarray(samples))
+        del samples
+        args = [in_path, out_path, models_dir,
+                "" if n_speakers is None else str(int(n_speakers)),
+                repr(float(threshold))]
+        with _DIARIZE_CHILDREN_LOCK:
+            if _DIARIZE_STOP.is_set():
+                raise DiarizeCancelled("la app se está cerrando")
+            proc = subprocess.Popen(
+                _diarize_child_cmd(args), stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                creationflags=_DIARIZE_CREATIONFLAGS, close_fds=True)
+            _DIARIZE_CHILDREN[proc.pid] = proc
+        _diarize_kill_on_close(proc)
+        deadline = time.monotonic() + timeout_s
+        while True:
+            try:
+                rc = proc.wait(timeout=_DIARIZE_POLL_S)
+                break
+            except subprocess.TimeoutExpired:
+                pass
+            if _DIARIZE_STOP.is_set():
+                _kill_diarize_child(proc)
+                raise DiarizeCancelled("la app se está cerrando")
+            if doc_path is not None and not os.path.isfile(doc_path):
+                _kill_diarize_child(proc)
+                raise DiarizeCancelled("el documento ya no existe")
+            if time.monotonic() > deadline:
+                _kill_diarize_child(proc)
+                raise DiarizeChildError(
+                    f"superó el tiempo límite de {timeout_s:.0f} s "
+                    f"({duration:.0f} s de audio); se mató el proceso")
+        if _DIARIZE_STOP.is_set():
+            raise DiarizeCancelled("la app se está cerrando")
+        try:
+            with open(out_path, "r", encoding="utf-8") as fh:
+                res = json.load(fh)
+        except Exception:
+            raise DiarizeChildError(
+                f"el proceso terminó sin resultado (código {rc})") from None
+        if not isinstance(res, dict) or not res.get("ok"):
+            err = res.get("error") if isinstance(res, dict) else None
+            msg = res.get("message") if isinstance(res, dict) else None
+            raise DiarizeChildError(
+                f"error en el proceso (código {rc}): {err or '?'}: "
+                f"{str(msg or '')[:200]}")
+        turns = res.get("turns")
+        if not isinstance(turns, list):
+            raise DiarizeChildError("resultado sin lista de turnos")
+        return turns
+    finally:
+        if proc is not None:
+            _kill_diarize_child(proc)
+            with _DIARIZE_CHILDREN_LOCK:
+                _DIARIZE_CHILDREN.pop(proc.pid, None)
+        # También el «.json.<pid>.tmp» que deja un hijo matado a mitad de
+        # escribir su resultado.
+        leftovers = [in_path, out_path]
+        try:
+            pre = os.path.basename(out_path) + "."
+            leftovers += [os.path.join(tmp_dir, f) for f in os.listdir(tmp_dir)
+                          if f.startswith(pre) and f.endswith(".tmp")]
+        except Exception:
+            pass
+        for p in leftovers:
+            try:
+                if os.path.exists(p):
+                    os.remove(p)
+            except Exception:
+                pass
 
 
 SPEAKERS_ACTIONS = ("doc.speakers.get", "doc.speakers.rename",
@@ -5945,8 +6295,9 @@ class ControlServer:
                         # mueven a mitad de una escritura de la diarización o
                         # de un renombrado/fusión de hablantes.
                         # Todo se mueve como un GRUPO: si un movimiento falla a
-                        # mitad, se deshacen los anteriores y se responde 500
-                        # (nunca queda un .hablantes.json huérfano).
+                        # mitad, se deshacen los anteriores y se responde 409
+                        # «locked» (fichero abierto) o 500 (nunca queda un
+                        # .hablantes.json huérfano).
                         with _speakers_lock:
                             if (os.path.exists(dst_md) or os.path.exists(dst_wav)
                                     or os.path.exists(dst_pis)
@@ -5966,6 +6317,13 @@ class ControlServer:
                             log(f"No se pudo seguir el renombrado en subidas: {e}")
                         self._send(200, json.dumps(
                             {"ok": True, "name": new_doc}).encode("utf-8"))
+                    except PermissionError:
+                        # Un fichero siguió abierto tras RENAME_RETRY_S (el
+                        # reproductor del panel con el .wav): _move_group ya
+                        # deshizo lo movido; todo conserva su nombre.
+                        self._send(409, json.dumps(
+                            {"error": "locked",
+                             "message": RENAME_LOCKED_MSG}).encode("utf-8"))
                     except Exception as e:
                         self._send(500, json.dumps(
                             {"error": str(e)}).encode("utf-8"))
