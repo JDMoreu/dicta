@@ -599,7 +599,9 @@ function SavedMeeting({ onClose }: { onClose: () => void }) {
         </div>
       </section>
 
-      <div className="mt-4 grid items-start gap-4 @min-[760px]:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] @min-[760px]:items-stretch">
+      {/* Documento | Hablantes desde 900 px de lienzo: por debajo, la columna de
+          Hablantes se quedaba en ~300 px y el campo de renombrar, apretado. */}
+      <div className="mt-4 grid items-start gap-4 @min-[900px]:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] @min-[900px]:items-stretch">
         <SettingsGroup
           title={t("ui.docTranscript")}
           action={
@@ -645,7 +647,7 @@ function SavedMeeting({ onClose }: { onClose: () => void }) {
               role="region"
               tabIndex={0}
               aria-label={t("ui.docTranscript")}
-              className="max-h-[560px] min-h-[260px] overflow-auto overscroll-contain px-4 pb-2.5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset @max-[760px]:max-h-[360px] @max-[760px]:min-h-0"
+              className="max-h-[560px] min-h-[260px] overflow-auto overscroll-contain px-4 pb-2.5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset @max-[900px]:max-h-[360px] @max-[900px]:min-h-0"
             >
               {lines.map((l, i) =>
                 l.kind === "turn" ? (
@@ -662,7 +664,8 @@ function SavedMeeting({ onClose }: { onClose: () => void }) {
                     <span className="self-center text-fs-micro text-text-3 tabular-nums">
                       {l.ts}
                     </span>
-                    <span className="col-span-full">{l.text}</span>
+                    {/* Ancho de lectura: en pantallas anchas la línea no pasa de ~90 caracteres. */}
+                    <span className="col-span-full max-w-[90ch]">{l.text}</span>
                   </p>
                 ) : (
                   <p

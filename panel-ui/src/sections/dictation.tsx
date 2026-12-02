@@ -290,6 +290,7 @@ function GpuRow() {
 
   return (
     <SettingsRow
+      compact
       icon="gpu"
       title={t("ui.gpuTitle")}
       sub={
@@ -466,7 +467,7 @@ function BigWave({ history, warm }: { history: number[]; warm: boolean }) {
   return (
     <div
       aria-hidden
-      className="flex h-(--wh) items-center gap-(--wg) [--wg:8px] [--wh:132px] [--ww:11px] @max-[760px]:[--wg:5px] @max-[760px]:[--wh:92px] @max-[760px]:[--ww:7px]"
+      className="flex h-(--wh) items-center gap-(--wg) [--wg:8px] [--wh:132px] [--ww:11px] @max-[760px]:[--wg:5px] @max-[760px]:[--wh:92px] @max-[760px]:[--ww:7px] @min-[1400px]:[--wg:10px] @min-[1400px]:[--wh:156px] @min-[1400px]:[--ww:13px]"
     >
       {WAVE_SHAPE.map((shape, i) => {
         const age = Math.floor(Math.abs(i - (WAVE_BARS - 1) / 2))
@@ -550,7 +551,7 @@ function StatusCard({ live }: { live: LiveMic }) {
       className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-7 rounded-[20px] bg-card px-[34px] pt-[30px] pb-7 shadow-lift @max-[760px]:gap-[18px] @max-[760px]:px-6 @max-[760px]:pt-6 @max-[760px]:pb-[22px] @max-[560px]:grid-cols-1"
     >
       <div className="min-w-0">
-        <p className="truncate text-fs-body font-semibold text-text-2" title={context}>
+        <p className="truncate text-fs-body leading-[17px] font-semibold text-text-2" title={context}>
           {context}
         </p>
         <div role="status" aria-live="polite">
@@ -563,15 +564,15 @@ function StatusCard({ live }: { live: LiveMic }) {
             <Keycaps spec={String(h.dictation ?? state.hotkey ?? "")} />
           </dt>
           <dd className="min-w-0">
-            <span className="block text-fs-row leading-5 font-semibold">{t("ui.dictateKey")}</span>
-            <span className="block text-fs-secondary text-text-2">{t("ui.dictateHint")}</span>
+            <span className="block text-fs-row leading-[18px] font-semibold">{t("ui.dictateKey")}</span>
+            <span className="block text-fs-secondary leading-[17px] text-text-2">{t("ui.dictateHint")}</span>
           </dd>
           <dt>
             <Keycaps spec={String(h.cancel ?? state.cancel_key ?? "")} />
           </dt>
           <dd className="min-w-0">
-            <span className="block text-fs-row leading-5 font-semibold">{t("ui.cancelKey")}</span>
-            <span className="block text-fs-secondary text-text-2">{t("ui.cancelHint")}</span>
+            <span className="block text-fs-row leading-[18px] font-semibold">{t("ui.cancelKey")}</span>
+            <span className="block text-fs-secondary leading-[17px] text-text-2">{t("ui.cancelHint")}</span>
           </dd>
         </dl>
       </div>
@@ -620,16 +621,20 @@ export function DictationSection() {
 
       <StatusCard live={live} />
 
-      <div className="mt-[30px] mb-3 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 px-0.5">
+      <div className="mt-[30px] mb-3 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
         <h2 className="text-[15px] leading-5 font-semibold">{t("dict.settings")}</h2>
         <span className="text-fs-secondary text-text-2">
           {t("ui.grpRecognitionHint")}
         </span>
       </div>
 
-      <div className="grid items-stretch gap-4 @min-[760px]:grid-cols-2">
-        <SettingsGroup title={t("ui.grpRecognition")}>
+      {/* Una columna con poco lienzo; dos desde 880 px (cabe la fila con su
+          selector sin partir palabras); tres desde 1400 px, para que las filas
+          no se estiren de lado a lado en pantallas anchas. */}
+      <div className="grid items-stretch gap-4 @min-[880px]:grid-cols-2 @min-[1400px]:grid-cols-3 @min-[1400px]:items-start">
+        <SettingsGroup stacked title={t("ui.grpRecognition")}>
           <SettingsRow
+            compact
             icon="globe"
             title={t("ui.language")}
             sub={t("ui.languageHint")}
@@ -649,6 +654,7 @@ export function DictationSection() {
             }
           />
           <SettingsRow
+            compact
             icon="chip"
             title={t("ui.engine")}
             sub={t("ui.engineDesc")}
@@ -666,6 +672,7 @@ export function DictationSection() {
           />
           <GpuRow />
           <SettingsRow
+            compact
             icon="layers"
             title={t("ui.model")}
             sub={t("ui.modelHint")}
@@ -682,6 +689,7 @@ export function DictationSection() {
             }
           />
           <SettingsRow
+            compact
             icon="timer"
             title={t("ui.grpWait")}
             sub={t("ui.waitHint")}
@@ -690,9 +698,10 @@ export function DictationSection() {
           />
         </SettingsGroup>
 
-        <div className="grid content-start gap-4">
-          <SettingsGroup title={t("ui.mic")} hint={t("ui.micGroupHint")}>
+        <div className="grid content-start gap-4 @min-[1400px]:contents">
+          <SettingsGroup stacked title={t("ui.mic")} hint={t("ui.micGroupHint")}>
             <SettingsRow
+              compact
               icon="mic"
               title={t("ui.micDevice")}
               sub={t("ui.micHint")}
@@ -716,6 +725,7 @@ export function DictationSection() {
               }
             />
             <SettingsRow
+              compact
               icon="sliders"
               title={t("ui.levelTitle")}
               sub={t("ui.levelHint")}
@@ -724,8 +734,9 @@ export function DictationSection() {
             />
           </SettingsGroup>
 
-          <SettingsGroup title={t("ui.grpApp")}>
+          <SettingsGroup stacked title={t("ui.grpApp")}>
             <SettingsRow
+              compact
               icon="power"
               title={t("ui.autostartTitle")}
               sub={t("ui.autostartHint")}
@@ -742,6 +753,7 @@ export function DictationSection() {
               }
             />
             <SettingsRow
+              compact
               icon="refresh"
               title={t("ui.updAutoTitle")}
               sub={t("ui.updAutoHint")}

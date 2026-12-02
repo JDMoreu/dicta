@@ -71,8 +71,13 @@ Reglas de render (`dicta_ui.render_notch_rgba`):
 
 - Panel HTML/CSS (Chrome en modo aplicación, sin barra nativa del sistema: se
   elimina `WS_CAPTION` y se refuerza en cada tick).
-- **Sin cabecera con marca**: el panel empieza DIRECTAMENTE en el raíl (el
-  icono de la marca vive solo donde toca: ventana, bandeja y `.exe`). El tema
+- **Sin cabecera con marca**: el panel empieza DIRECTAMENTE en el raíl. La
+  marca vive en la ventana, la bandeja y el `.exe` y, como **única excepción**
+  dentro del panel, **arriba del raíl** desde la propuesta C (decisión del
+  usuario, como en el mockup): la misma onda y cursor de
+  `dicta_icon.mark_wave_caret`, sin azulejo, 26 px y centrada en los 64 px del
+  raíl (`BrandMark` en `components/brand-mark.tsx`). En ningún otro sitio del
+  panel (cabeceras, tarjetas, estados vacíos) se repite. El tema
   se elige en Apariencia, en el segmentado Sistema/Claro/Oscuro de la fila
   «Claro u oscuro» (monitor, sol y luna, con un pulgar deslizante).
 - **Raíl de seis secciones** (Dictado, Diccionario, Reunión, Audios y
@@ -99,14 +104,16 @@ isla con el nivel real de entrada (`rms`; tonos fríos al escuchar, cálidos al
 transcribir, puntos en silencio), los atajos configurados (`hotkey`,
 `cancel_key`), «Voz detectada» / umbral (`thr`) y «Probar la entrada». Debajo,
 los ajustes en dos columnas (Reconocimiento | Micrófono + Aplicación), que
-pasan a una sola por debajo de 760 px de lienzo. El estado de la actualización
+pasan a una sola por debajo de 880 px de lienzo y a tres (Reconocimiento |
+Micrófono | Aplicación) desde 1400 px. El estado de la actualización
 y «Listo» suben a la cabecera de cada sección y Salir baja al pie del raíl
 (desaparece la barra inferior). El resto sigue este documento: superficies
 sólidas sin bordes, azul de acción, filas con azulejo.
 
 **Desviaciones de la propuesta C** (aceptadas a propósito):
 
-1. **Raíl solo iconos.** 64 px de ancho, sin etiquetas visibles ni recuentos.
+1. **Raíl solo iconos**, con la marca arriba. 64 px de ancho, sin etiquetas
+   visibles ni recuentos.
    Cada botón lleva su etiqueta en `aria-label` (lector de pantalla) y en
    `title` (al pasar el ratón); la sección activa es una superficie sólida con
    el icono en azul de acción. Se mantienen las seis secciones y su orden.
@@ -117,6 +124,21 @@ sólidas sin bordes, azul de acción, filas con azulejo.
    primera intervención. Cinco tintes (`--spk-1..5-bg/-tx` en `index.css`):
    es el único sitio donde aparecen colores fuera del azul de acción y de los
    de estado. Texto sobre su tinte medido ≥ 6,3:1 en claro y oscuro.
+
+**Ancho de la ventana** (mínimo 800×520, sin máximo). Se mide sobre el
+lienzo, el ancho útil de `.contenido` (contenedor de las `@container`):
+
+- El raíl va pegado al borde izquierdo y el contenido empieza **siempre a
+  20 px del raíl**; ocupa todo el ancho hasta 36 px del borde derecho. No se
+  centra un bloque de ancho máximo: dejaría un hueco a la izquierda. La
+  legibilidad en pantallas anchas la dan las columnas (tres desde 1400 px en
+  Dictado) y el ancho de lectura de la transcripción (90 caracteres).
+- Tarjeta de estado: la onda mide 92 px de alto por debajo de 760 px de
+  lienzo, 132 px de 760 a 1399 y 156 px desde 1400; se reduce, nunca se corta.
+- Reunión guardada: documento | Hablantes en dos columnas desde 900 px de
+  lienzo; por debajo, una sola (la transcripción baja a 360 px de alto).
+- Medidas de alineación con el mockup a 1100 px: cabecera de 34 px con 18 px
+  debajo, filas de 54 px, cabeceras de grupo de 36 px (52 con ayuda debajo).
 
 Además, el título de estado de la tarjeta (40 px; 32 px con el lienzo
 estrecho) y el de «Reunión guardada» (26 px) quedan fuera de los seis pasos
@@ -205,7 +227,10 @@ Windows (16, 20, 24, 28, 32, 36, 40, 48, 56, 64, 96, 128 y 256) y la bandeja se
 dibuja a `SM_CXSMICON` y se entrega 1:1: sin tallas exactas el sistema reescala
 y el icono pierde nitidez. El azulejo es **opaco** —blanco puro en claro,
 grafito `#0A0A0A` en oscuro, con filo de luz— y el mismo dibujo sirve a bandeja,
-`.exe`, ventana del panel y favicon: no pueden divergir. La isla conserva
+`.exe`, ventana del panel y favicon: no pueden divergir. En el raíl del panel
+va la marca sola, sin azulejo, dibujada en SVG con la geometría de 180 unidades
+de la misma función (trazo grueso hasta 47 px físicos, fino desde 48): al ser
+vectorial no necesita la rejilla entera de las tallas pequeñas. La isla conserva
 `dicta_icon.wave_mark` (su onda con degradado es movimiento, no marca).
 
 

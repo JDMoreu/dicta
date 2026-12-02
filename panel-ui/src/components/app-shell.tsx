@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react"
+import { BrandMark } from "@/components/brand-mark"
 import { Icon } from "@/components/Icon"
 import {
   AlertDialog,
@@ -71,9 +72,9 @@ function QuitButton() {
 }
 
 /**
- * Raíl de la propuesta C: solo iconos. La etiqueta de cada sección va en
- * `aria-label` (lector de pantalla) y en `title` (al pasar el ratón); sin
- * recuentos. Salir queda abajo del todo.
+ * Raíl de la propuesta C: la marca arriba y solo iconos. La etiqueta de cada
+ * sección va en `aria-label` (lector de pantalla) y en `title` (al pasar el
+ * ratón); sin recuentos. Salir queda abajo del todo.
  */
 function Rail() {
   const { t, section, setSection } = useLoadedApp()
@@ -83,6 +84,8 @@ function Rail() {
       aria-label={t("ui.sections")}
       className="flex min-h-0 w-16 shrink-0 flex-col items-center gap-1.5 pt-4 pb-3.5"
     >
+      {/* La marca de Dicta (onda y cursor, la del .exe), 26 px como el mockup. */}
+      <BrandMark size={26} className="mb-3.5 shrink-0" />
       {RAIL.map((item) => {
         const active = section === item.id
         const label = t(item.key)
@@ -120,11 +123,15 @@ export function AppShell({ children }: { children: ReactNode }) {
       <Rail />
       <main
         key={section}
-        className="@container min-w-0 flex-1 overflow-x-clip overflow-y-auto animate-in fade-in-0 slide-in-from-bottom-1 duration-(--t-fast)"
+        className="min-w-0 flex-1 overflow-x-clip overflow-y-auto animate-in fade-in-0 slide-in-from-bottom-1 duration-(--t-fast)"
       >
+        {/* El contenido empieza SIEMPRE a 20 px del raíl y ocupa todo el ancho
+            hasta 36 px del borde: sin huecos a la izquierda a ningún ancho.
+            Es el contenedor de las consultas @container, así que los cortes
+            (760, 880, 1400 px…) se miden sobre el ancho útil, como el mockup. */}
         <div
           className={cn(
-            "w-full max-w-[1040px] pt-[22px] pr-9 pb-10 pl-5 @max-[760px]:pr-5",
+            "contenido @container w-full pt-[22px] pr-9 pb-10 pl-5",
             // Fuera de Dictado y Reunión el contenido conserva su ancho de
             // siempre (752 px); la cabecera sí ocupa todo el lienzo.
             !wide && "[&>*:not([data-pane-head])]:max-w-[752px]",

@@ -23,14 +23,15 @@ export function PaneHead({
   return (
     <div
       data-pane-head
-      className="mb-[18px] flex min-h-9 flex-wrap items-center gap-x-3.5 gap-y-2"
+      className="mb-[18px] flex min-h-[34px] flex-wrap items-center gap-x-3.5 gap-y-2"
     >
-      <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3.5 gap-y-0.5">
-        <h1 className="font-display text-fs-display leading-7 font-semibold tracking-[-0.015em]">
+      {/* Título y ayuda centrados en la fila de «Listo» (34 px), como el mockup. */}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3.5 gap-y-0.5">
+        <h1 className="font-display text-fs-display leading-7 font-[650] tracking-[-0.015em]">
           {title}
         </h1>
         {hint ? (
-          <p className="text-fs-body leading-5 text-text-2">{hint}</p>
+          <p className="text-fs-body leading-[17px] text-text-2">{hint}</p>
         ) : null}
         {children}
       </div>
@@ -45,12 +46,15 @@ export function SettingsGroup({
   children,
   className,
   action,
+  stacked,
 }: {
   title?: string
   hint?: string
   children: ReactNode
   className?: string
   action?: ReactNode
+  /** Propuesta C: la ayuda va bajo el título y las filas empiezan justo debajo. */
+  stacked?: boolean
 }) {
   return (
     <section
@@ -59,7 +63,16 @@ export function SettingsGroup({
         className,
       )}
     >
-      {title || hint || action ? (
+      {stacked && (title || hint) ? (
+        <header className="px-4 pt-3.5 pb-1">
+          <h3 className="text-fs-body leading-[18px] font-semibold tracking-[0.005em]">
+            {title}
+          </h3>
+          {hint ? (
+            <p className="text-fs-secondary leading-4 text-text-2">{hint}</p>
+          ) : null}
+        </header>
+      ) : title || hint || action ? (
         <header className="flex items-center justify-between gap-3 px-4 pt-3.5 pb-2.5">
           <h3 className="text-fs-body leading-4 font-semibold tracking-[0.005em]">
             {title}
@@ -117,6 +130,7 @@ export function SettingsRow({
   stack,
   narrowStack,
   below,
+  compact,
 }: {
   icon: string
   title: ReactNode
@@ -130,6 +144,8 @@ export function SettingsRow({
   narrowStack?: boolean
   /** El control va siempre en su propia línea, a todo el ancho (columnas). */
   below?: boolean
+  /** Propuesta C: filas de 54 px (8 px arriba y abajo), como el mockup. */
+  compact?: boolean
 }) {
   if (stack) {
     return (
@@ -155,7 +171,8 @@ export function SettingsRow({
   return (
     <div
       className={cn(
-        "flex min-h-[56px] items-center gap-3 px-4 py-2.5",
+        "flex items-center gap-3 px-4",
+        compact ? "min-h-[54px] py-2" : "min-h-[56px] py-2.5",
         narrowStack && "@max-[640px]:flex-wrap",
         below && "flex-wrap",
         className,

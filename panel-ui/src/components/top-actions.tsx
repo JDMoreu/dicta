@@ -218,7 +218,7 @@ export function TopActions() {
         type="button"
         variant="secondary"
         size="sm"
-        className="ml-1 h-8 gap-1.5 rounded-[9px] px-3 text-fs-secondary font-semibold shadow-lift"
+        className="ml-1 h-[34px] gap-[7px] rounded-[9px] px-[15px] text-fs-body font-semibold shadow-lift has-[>svg]:px-[15px]"
         onClick={() => void send("hide")}
       >
         <Icon name="check" size={14} />

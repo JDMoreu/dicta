@@ -54,6 +54,10 @@
   --spk-5-bg: #fce8f1;
   --spk-5-tx: #9b1d58;
 
+  /* Cursor de la marca (dicta_icon._CARET_LIGHT / _CARET_DARK): la onda va en
+     --primary, que es el mismo azul de acción del icono. */
+  --mark-caret: #0a0a0a;
+
   --surface-2: #f5f5f7;
   --surface-3: #ebebef;
   --text-2: #52525a;
@@ -138,6 +142,8 @@
   --spk-4-tx: #c7b6ff;
   --spk-5-bg: #34162a;
   --spk-5-tx: #ffb0d4;
+
+  --mark-caret: #f5f5f5;
 
   --surface-2: #1c1c1c;
   --surface-3: #262626;
