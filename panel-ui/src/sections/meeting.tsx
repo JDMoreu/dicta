@@ -7,6 +7,7 @@ import {
   SettingsGroup,
   SettingsRow,
   Spinner,
+  Status,
 } from "@/components/app-ui"
 import { SelectField, type FieldOption } from "@/components/fields"
 import { Button } from "@/components/ui/button"
@@ -80,7 +81,7 @@ function MeetingMicRow() {
       sub={t("ui.meetMicHint")}
       control={
         <div className="flex items-center gap-2.5">
-          <span className="text-[11.5px] text-text-2">
+          <span className="text-fs-secondary text-text-2">
             {t(on ? "ui.meetMicOn" : "ui.meetMicOff")}
           </span>
           <Switch
@@ -90,7 +91,7 @@ function MeetingMicRow() {
               patch({ meeting_mic: v })
               void send("meeting_mic", v)
             }}
-            className="data-[state=unchecked]:bg-[var(--text-3)]/55"
+            className="data-[state=unchecked]:bg-text-3/80"
           />
         </div>
       }
@@ -100,7 +101,7 @@ function MeetingMicRow() {
 
 /** "Tu nombre": guarda al salir del campo o con Intro. */
 function MyNameRow() {
-  const { state, send, patch } = useLoadedApp()
+  const { state, t, send, patch } = useLoadedApp()
   const id = useId()
   const saved = String(state.meeting_my_name ?? "")
   const [draft, setDraft] = useState(saved)
@@ -126,8 +127,8 @@ function MyNameRow() {
     <SettingsRow
       stack
       icon="users"
-      title={<label htmlFor={id}>Tu nombre</label>}
-      sub="Nombre que aparecerá en tus intervenciones (opcional)"
+      title={<label htmlFor={id}>{t("ui.myName")}</label>}
+      sub={t("ui.myNameHint")}
     >
       <Input
         id={id}
@@ -147,7 +148,7 @@ function MyNameRow() {
             commit()
           }
         }}
-        className="h-8 w-full max-w-[320px] rounded-[9px] bg-secondary px-2.5 text-[12.5px] shadow-none"
+        className="h-8 w-full max-w-[320px] rounded-[9px] bg-secondary px-2.5 text-fs-body shadow-none"
       />
     </SettingsRow>
   )
@@ -166,7 +167,7 @@ function IdleCard() {
   }
 
   return (
-    <section className="relative overflow-hidden rounded-xl bg-card ring-1 ring-border">
+    <section className="relative overflow-hidden rounded-xl bg-card shadow-lift">
       <div
         aria-hidden
         className="pointer-events-none absolute inset-0 opacity-[0.55] dark:opacity-[0.38]"
@@ -185,10 +186,10 @@ function IdleCard() {
             />
           ))}
         </div>
-        <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-text">
+        <h3 className="text-fs-title font-semibold tracking-[-0.01em] text-foreground">
           {t("ui.meetTitle")}
         </h3>
-        <p className="mt-1 max-w-[430px] text-[12px] leading-relaxed text-text-2">
+        <p className="mt-1 max-w-[430px] text-fs-secondary leading-relaxed text-text-2">
           {t("ui.meetDesc")}
         </p>
         <button
@@ -198,19 +199,21 @@ function IdleCard() {
           aria-label={t("ui.meetTitle")}
           title={t("ui.meetTitle")}
           className={cn(
-            "mt-5 grid size-12 place-items-center rounded-full text-white outline-none",
-            "bg-[linear-gradient(135deg,var(--brand-1),var(--brand-2)_58%,var(--brand-3))]",
-            "shadow-[0_8px_22px_-8px_color-mix(in_srgb,var(--brand-2)_65%,transparent)]",
-            "transition-transform hover:scale-[1.04] active:scale-95",
+            "mt-5 grid size-12 place-items-center rounded-full bg-primary text-primary-foreground outline-none",
+            "shadow-[0_8px_22px_-8px_color-mix(in_srgb,var(--primary)_65%,transparent)]",
+            "transition-transform duration-(--t-micro) hover:scale-[1.04] active:scale-95",
             "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card",
             "disabled:opacity-70",
           )}
         >
-          {starting ? <Spinner className="size-5 text-white" /> : <Icon name="play" size={19} />}
+          {starting ? <Spinner className="size-5 text-primary-foreground" /> : <Icon name="play" size={19} />}
         </button>
-        <p className="mt-4 h-4 text-[11px] text-text-2">
+        <Status
+          tone={status.startsWith("error") ? "err" : "wait"}
+          className="mt-4 block h-4"
+        >
           {status || t("ui.meetLiveNote")}
-        </p>
+        </Status>
       </div>
     </section>
   )
@@ -276,11 +279,11 @@ function LiveCard() {
           )}
         />
         <div className="min-w-0 flex-1">
-          <div className="text-[13px] leading-[18px] font-semibold">
+          <div className="text-fs-body leading-[18px] font-semibold">
             {m.paused ? t("ui.meetStatePaused") : t("ui.meetStateRec")}
           </div>
-          <div className="mt-0.5 flex items-center gap-1.5 text-[11.5px] leading-4 text-muted-foreground">
-            <span className="font-mono text-[12px] tabular-nums text-text-2">
+          <div className="mt-0.5 flex items-center gap-1.5 text-fs-secondary leading-4 text-muted-foreground">
+            <span className="font-mono text-fs-secondary tabular-nums text-text-2">
               {fmtTime(Number(m.seconds) || 0)}
             </span>
             <span aria-hidden className="text-text-3">·</span>
@@ -319,15 +322,22 @@ function LiveCard() {
           <Button
             type="button"
             variant={cancelArmed ? "destructive" : "secondary"}
-            size="icon-sm"
-            className={cn("size-8 rounded-lg", cancelArmed && "text-white")}
+            size={cancelArmed ? "sm" : "icon-sm"}
+            className={cn(
+              "h-8 rounded-lg",
+              cancelArmed ? "gap-1.5 px-2 text-fs-micro" : "w-8 px-0",
+            )}
             aria-label={t(cancelArmed ? "ui.confirmCancel" : "ui.meetCancel")}
             title={t(cancelArmed ? "ui.confirmCancel" : "ui.meetCancel")}
             disabled={!!busy}
             onClick={() => void cancel()}
           >
             <Icon name="x" size={13} />
+            {cancelArmed ? t("ui.confirmCancel") : null}
           </Button>
+          <span className="sr-only" aria-live="polite">
+            {cancelArmed ? t("ui.confirmCancel") : ""}
+          </span>
         </div>
       </div>
 
@@ -353,7 +363,7 @@ function LiveCard() {
       </div>
 
       <div className="px-4 pb-3">
-        <div className="mb-1.5 text-[10.5px] font-medium tracking-[0.04em] text-text-3 uppercase">
+        <div className="mb-1.5 text-fs-micro font-medium tracking-[0.04em] text-text-3 uppercase">
           {t("ui.meetLiveTr")}
         </div>
         <div
@@ -362,17 +372,17 @@ function LiveCard() {
         >
           <p
             className={cn(
-              "whitespace-pre-wrap text-[12.5px] leading-relaxed",
-              m.paused || !transcript ? "text-text-3" : "text-text",
+              "whitespace-pre-wrap text-fs-body leading-relaxed",
+              m.paused || !transcript ? "text-text-3" : "text-foreground",
             )}
           >
             {transcript || t("ui.meetEmptyTr")}
           </p>
         </div>
         {err ? (
-          <p className="mt-2 text-[11px] text-destructive">
+          <Status tone="err" className="mt-2 block">
             {t("ui.meetError")} {m.status}
-          </p>
+          </Status>
         ) : null}
       </div>
     </section>
@@ -383,6 +393,7 @@ function DoneCard({ onClose }: { onClose: () => void }) {
   const { state, t, send, setSection } = useLoadedApp()
   const m = state.meeting || {}
   const [note, setNote] = useState("")
+  const [noteTone, setNoteTone] = useState<"ok" | "err" | "wait">("wait")
   const [busy, setBusy] = useState(false)
   const doc = fileBase(m.doc)
   const diarizing = isDiarizingDoc(m, doc)
@@ -393,28 +404,37 @@ function DoneCard({ onClose }: { onClose: () => void }) {
     if (!wav || busy) return
     setBusy(true)
     setNote(t("ui.saveChoose"))
+    setNoteTone("wait")
     const res = await send("export", { name: wav, kind: "wav" })
     setBusy(false)
     setNote(res.ok === false ? res.error || t("ui.saveFail") : t("ui.saveDone"))
+    setNoteTone(res.ok === false ? "err" : "ok")
   }
 
   return (
-    <section className="overflow-hidden rounded-xl bg-card p-5 ring-1 ring-border">
+    <section className="overflow-hidden rounded-xl bg-card p-5 shadow-lift">
       <div className="flex items-start gap-3">
-        <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-full bg-success/12 text-success ring-1 ring-success/20">
+        <span
+          className={cn(
+            "mt-0.5 grid size-9 shrink-0 place-items-center rounded-full ring-1",
+            saved
+              ? "bg-success/12 text-success ring-success/20"
+              : "bg-secondary text-text-2 ring-border",
+          )}
+        >
           <Icon name={saved ? "check" : "x"} size={16} />
         </span>
         <div className="min-w-0 flex-1">
-          <h3 className="text-[13.5px] font-semibold text-text">
+          <h3 className="text-fs-row font-semibold text-foreground">
             {t(saved ? "ui.meetSaved" : "ui.meetCancelled")}
           </h3>
           {diarizing ? (
-            <p role="status" className="flex items-center gap-1.5 text-[11.5px] text-text-2">
+            <p role="status" className="flex items-center gap-1.5 text-fs-secondary text-text-2">
               <Spinner className="size-3" />
-              Identificando hablantes…
+              {t("spk.identifyingShort")}
             </p>
           ) : null}
-          <p className="truncate text-[11.5px] text-text-2">
+          <p className="truncate text-fs-secondary text-text-2">
             {doc || t("ui.meetEmptyTr")}
           </p>
         </div>
@@ -446,7 +466,7 @@ function DoneCard({ onClose }: { onClose: () => void }) {
             type="button"
             variant="secondary"
             size="sm"
-            className="h-8 rounded-lg px-3 text-[11.5px]"
+            className="h-8 rounded-lg px-3 text-fs-secondary"
             onClick={() => {
               setSection("audios")
               window.setTimeout(
@@ -467,7 +487,7 @@ function DoneCard({ onClose }: { onClose: () => void }) {
             type="button"
             variant="secondary"
             size="sm"
-            className="h-8 rounded-lg px-3 text-[11.5px]"
+            className="h-8 rounded-lg px-3 text-fs-secondary"
             disabled={busy}
             onClick={() => void download()}
           >
@@ -475,7 +495,7 @@ function DoneCard({ onClose }: { onClose: () => void }) {
             {t("ui.meetDl")}
           </Button>
         ) : null}
-        {note ? <span className="text-[11px] text-text-2">{note}</span> : null}
+        {note ? <Status tone={noteTone}>{note}</Status> : null}
       </div>
     </section>
   )

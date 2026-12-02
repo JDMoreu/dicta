@@ -4,41 +4,47 @@ import { Segmented } from "@/components/fields"
 import { useLoadedApp } from "@/lib/store"
 import { cn } from "@/lib/utils"
 
+/**
+ * Degradado «escuchando» de cada paleta, igual que la isla real
+ * (`dicta_ui.PALETTES`): `listen` en oscuro y `listen_l` en claro.
+ */
 const PALETTES = [
   {
     key: "grafito",
-    light: ["#3dd9c4", "#5b9dff", "#9b7bff"],
+    light: ["#0c917e", "#1f7fe0", "#6d46d6"],
     dark: ["#3dd9c4", "#5b9dff", "#9b7bff"],
   },
   {
     key: "oceano",
-    light: ["#33b3f2", "#2973eb", "#4d47d9"],
+    light: ["#0f73b2", "#0d4cb8", "#332ea6"],
     dark: ["#33b3f2", "#2973eb", "#4d47d9"],
   },
   {
     key: "ambar",
-    light: ["#ffcc4d", "#ff9933", "#f27326"],
+    light: ["#bf800d", "#d16608", "#cc4c0d"],
     dark: ["#ffcc4d", "#ff9933", "#f27326"],
   },
   {
     key: "menta",
-    light: ["#4de699", "#33cc8c", "#26a699"],
+    light: ["#0d9959", "#0d8559", "#0d7061"],
     dark: ["#4de699", "#33cc8c", "#26a699"],
   },
   {
     key: "frambuesa",
-    light: ["#ff6699", "#ff4073", "#d9338c"],
+    light: ["#bf1f59", "#c7144c", "#9e0d61"],
     dark: ["#ff6699", "#ff4073", "#d9338c"],
   },
   {
     key: "violeta",
-    light: ["#b380ff", "#8c59ff", "#d966f2"],
+    light: ["#7338cc", "#5926c7", "#992eb8"],
     dark: ["#b380ff", "#8c59ff", "#d966f2"],
   },
 ]
 
-const gradientOf = (pal: (typeof PALETTES)[number]) =>
-  `linear-gradient(90deg, ${pal.light[0]}, ${pal.light[1]}, ${pal.light[2]})`
+const gradientOf = (pal: (typeof PALETTES)[number], dark: boolean) => {
+  const c = dark ? pal.dark : pal.light
+  return `linear-gradient(90deg, ${c[0]}, ${c[1]}, ${c[2]})`
+}
 
 /**
  * Alturas de las 16 barras de la vista previa, derivadas de la MISMA silueta que
@@ -127,7 +133,8 @@ function IslandPreview() {
             // hombros; en claro la muesca va recta arriba y solo redondea
             // abajo. En posición Abajo es una pastilla de 16 de radio.
             "flex items-center justify-center gap-[3px]",
-            dark ? "bg-black" : "bg-white",
+            // Cuerpo real de la isla: grafito #0E0F13 en oscuro, blanco en claro.
+            dark ? "bg-[#0e0f13]" : "bg-white",
           )}
           style={
             !top
@@ -155,7 +162,7 @@ function IslandPreview() {
               className="w-[3px] shrink-0 rounded-full"
               style={{
                 height: h,
-                backgroundImage: gradientOf(pal),
+                backgroundImage: gradientOf(pal, dark),
                 backgroundSize: "96px 100%",
                 backgroundPosition: `${-i * 6}px 0`,
               }}
@@ -169,6 +176,7 @@ function IslandPreview() {
 
 export function AppearanceSection() {
   const { state, t, send, patch } = useLoadedApp()
+  const dark = state.theme === "dark"
   const themeMode = state.theme_mode || (state.theme === "dark" ? "dark" : "light")
 
   return (
@@ -271,8 +279,8 @@ export function AppearanceSection() {
                       void send("island_palette", pal.key)
                     }}
                     className={cn(
-                      "flex h-9 items-center gap-2 rounded-lg px-2 text-left outline-none transition-all",
-                      "ring-1 focus-visible:ring-2 focus-visible:ring-ring/50",
+                      "flex h-9 items-center gap-2 rounded-lg px-2 text-left outline-none transition-[background-color,box-shadow,scale] duration-(--t-micro) active:scale-[0.98]",
+                      "ring-1 focus-visible:ring-2 focus-visible:ring-ring",
                       selected
                         ? "bg-primary/6 ring-primary/35"
                         : "bg-secondary/45 ring-border/60 hover:bg-secondary",
@@ -280,12 +288,12 @@ export function AppearanceSection() {
                   >
                     <span
                       className="h-4 w-9 shrink-0 rounded-full shadow-[inset_0_1px_1px_rgba(255,255,255,.35)]"
-                      style={{ backgroundImage: gradientOf(pal) }}
+                      style={{ backgroundImage: gradientOf(pal, dark) }}
                     />
                     <span
                       className={cn(
-                        "min-w-0 flex-1 truncate text-[11px] font-medium",
-                        selected ? "text-text" : "text-text-2",
+                        "min-w-0 flex-1 truncate text-fs-micro font-medium",
+                        selected ? "text-foreground" : "text-text-2",
                       )}
                     >
                       {t(`pal.${pal.key}`)}

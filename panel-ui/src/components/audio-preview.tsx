@@ -3,6 +3,7 @@ import { Icon } from "@/components/Icon"
 import { Button } from "@/components/ui/button"
 import { audioSrc, fetchPeaks, type Peaks } from "@/lib/api"
 import { fmtTime } from "@/lib/format"
+import { useApp } from "@/lib/store"
 import { cn } from "@/lib/utils"
 
 function readColors() {
@@ -28,6 +29,7 @@ export function AudioPreview({
   noWave?: boolean
   className?: string
 }) {
+  const { t } = useApp()
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const rafRef = useRef(0)
@@ -201,7 +203,7 @@ export function AudioPreview({
         size="icon-sm"
         className="size-[30px] shrink-0 rounded-full shadow-none"
         onClick={() => void toggle()}
-        aria-label={playing ? "Pause" : "Play"}
+        aria-label={t(playing ? "ui.pause" : "ui.pvPlay")}
       >
         <Icon name={playing ? "pause" : "play"} size={13} />
       </Button>
@@ -209,11 +211,12 @@ export function AudioPreview({
         <div
           role="slider"
           tabIndex={0}
-          aria-label="Audio"
+          aria-label={t("ui.audioPos")}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(ratio * 100)}
-          className="relative h-8 min-w-0 flex-1 cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          aria-valuetext={t("ui.audioOf", { a: fmtTime(time), b: fmtTime(total) })}
+          className="relative h-8 min-w-0 flex-1 cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onPointerDown={(e) => {
             e.currentTarget.setPointerCapture(e.pointerId)
             seek(e.clientX, e.currentTarget)
@@ -245,7 +248,7 @@ export function AudioPreview({
           <canvas ref={canvasRef} className="block h-full w-full" />
         </div>
       )}
-      <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-text-2">
+      <span className="shrink-0 font-mono text-fs-micro tabular-nums text-text-2">
         {fmtTime(time)}
         {total > 0 ? ` / ${fmtTime(total)}` : ""}
       </span>

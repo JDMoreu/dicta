@@ -73,15 +73,15 @@ Reglas de render (`dicta_ui.render_notch_rgba`):
   elimina `WS_CAPTION` y se refuerza en cada tick).
 - **Sin cabecera con marca**: el panel empieza DIRECTAMENTE en el raíl (el
   icono de la marca vive solo donde toca: ventana, bandeja y `.exe`). El tema
-  se elige en Apariencia, en el segmentado claro/oscuro de la fila «Claro u
-  oscuro» (sol ↔ luna, dos iconos y un pulgar deslizante).
+  se elige en Apariencia, en el segmentado Sistema/Claro/Oscuro de la fila
+  «Claro u oscuro» (monitor, sol y luna, con un pulgar deslizante).
 - **Raíl de seis secciones** (Dictado, Diccionario, Reunión, Audios y
   documentos, Atajos de teclado, Apariencia) con el recuento de cada lista, y
   **filas agrupadas** dentro: azulejo de icono + título + ayuda, control a la
   derecha. Antes era una rejilla de tarjetas, y ocho bloques de «título + un
   control + aire» era justo lo que la hacía genérica: misma información, la
   mitad de alto y cada ajuste siempre en el mismo sitio.
-- **42 iconos SVG en línea** (`ICONS` + `paintIcons()` en `app.js`), rejilla
+- **44 iconos SVG en línea** (`ICONS` + `paintIcons()` en `app.js`), rejilla
   24×24 y trazo 1,8 — 2 por debajo de 18 px, la misma corrección óptica del
   icono de la app.
 - Ninguna superficie se delimita con borde: filo de luz (`inset`) en oscuro y

@@ -61,7 +61,7 @@ export function LevelBar({
       <span className="grid size-[18px] shrink-0 place-items-center rounded-[5px] bg-secondary text-text-3 ring-1 ring-border/50">
         <Icon name={icon} size={10} />
       </span>
-      <span className="w-[64px] shrink-0 truncate text-[11.5px] font-medium text-text-2">
+      <span className="w-[64px] shrink-0 truncate text-fs-secondary font-medium text-text-2">
         {label}
       </span>
       <span
@@ -81,7 +81,7 @@ export function LevelBar({
             <span
               key={i}
               className={cn(
-                "h-[10px] min-w-0 flex-1 rounded-[2px] transition-[background-color,opacity] duration-100",
+                "h-[10px] min-w-0 flex-1 rounded-[2px] transition-[background-color,opacity] duration-(--t-micro)",
                 on ? "" : "bg-border/70",
                 paused && "opacity-40",
               )}

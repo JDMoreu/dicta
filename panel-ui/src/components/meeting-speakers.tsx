@@ -4,6 +4,7 @@ import { SelectField, type FieldOption } from "@/components/fields"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { rpcRaw } from "@/lib/api"
+import { useApp } from "@/lib/store"
 
 const MAX_LABEL = 40
 
@@ -28,13 +29,15 @@ export function clean(v: string): string {
   return out
 }
 
-/** Devuelve el mensaje de error en español, o "" si la etiqueta es válida. */
-export function validateLabel(raw: string): string {
+type T = (key: string, vars?: Record<string, string | number>) => string
+
+/** Devuelve el mensaje de error (en el idioma de la interfaz), o "" si la etiqueta es válida. */
+export function validateLabel(raw: string, t: T): string {
   const v = raw.trim()
-  if (!v) return "Escribe un nombre."
-  if (hasBreak(v)) return "El nombre no puede tener saltos de línea."
-  if (v.includes("*")) return "El nombre no puede llevar asteriscos."
-  if (v.length > MAX_LABEL) return `Máximo ${MAX_LABEL} caracteres.`
+  if (!v) return t("spk.errEmpty")
+  if (hasBreak(v)) return t("spk.errBreak")
+  if (v.includes("*")) return t("spk.errStar")
+  if (v.length > MAX_LABEL) return t("spk.errMax", { n: MAX_LABEL })
   return ""
 }
 
@@ -44,9 +47,13 @@ type Loaded =
   | { kind: "none" }
   | { kind: "ok"; speakers: Speakers }
 
-const netMsg = (res: { error?: unknown; message?: unknown }, fallback: string) =>
+const netMsg = (
+  res: { error?: unknown; message?: unknown },
+  fallback: string,
+  t: T,
+) =>
   res.error === "connection"
-    ? "Sin conexión con Dicta."
+    ? `${t("ui.offline")}.`
     : res.error === "encoding" && typeof res.message === "string" && res.message
       ? res.message.slice(0, 240)
       : fallback
@@ -62,6 +69,7 @@ export function SpeakersBlock({
   /** Se llama tras renombrar/fusionar para recargar el texto del documento. */
   onChanged: () => void
 }) {
+  const { t } = useApp()
   const uid = useId()
   const alive = useRef(true)
   const [data, setData] = useState<Loaded>({ kind: "loading" })
@@ -71,6 +79,10 @@ export function SpeakersBlock({
   const [from, setFrom] = useState("")
   const [into, setInto] = useState("")
   const [mergeErr, setMergeErr] = useState("")
+  // «Fusionar» se confirma en dos pasos, como «¿Eliminar?» o «¿Quitar?».
+  const [mergeArmed, setMergeArmed] = useState(false)
+  const armTimer = useRef(0)
+  useEffect(() => () => window.clearTimeout(armTimer.current), [])
   // 409 "edited": el .md se editó a mano; se pide confirmar antes de regenerar.
   const [conflict, setConflict] = useState<
     | { kind: "rename"; id: string; label: string }
@@ -130,7 +142,7 @@ export function SpeakersBlock({
   const rename = async (id: string, forceIt = false, forced?: string) => {
     if (busy) return
     const label = (forced ?? drafts[id] ?? "").trim()
-    const bad = validateLabel(label)
+    const bad = validateLabel(label, t)
     if (bad) {
       setErrs((e) => ({ ...e, [id]: bad }))
       return
@@ -155,7 +167,7 @@ export function SpeakersBlock({
     } else if (alive.current) {
       setErrs((e) => ({
         ...e,
-        [id]: netMsg(res, "No se pudo renombrar al hablante."),
+        [id]: netMsg(res, t("spk.renameFail"), t),
       }))
     }
     if (alive.current) setBusy(false)
@@ -172,6 +184,18 @@ export function SpeakersBlock({
       return
     }
     return rename(id, true, String(data.speakers[id]?.label ?? id))
+  }
+
+  const armMerge = () => {
+    if (!mergeArmed) {
+      setMergeArmed(true)
+      window.clearTimeout(armTimer.current)
+      armTimer.current = window.setTimeout(() => setMergeArmed(false), 2600)
+      return
+    }
+    window.clearTimeout(armTimer.current)
+    setMergeArmed(false)
+    void merge()
   }
 
   const merge = async (forceIt = false, f = from, i = into) => {
@@ -197,14 +221,14 @@ export function SpeakersBlock({
       await load()
       if (alive.current) setConflict({ kind: "merge", from: f, into: i })
     } else if (alive.current) {
-      setMergeErr(netMsg(res, "No se pudo fusionar a los hablantes."))
+      setMergeErr(netMsg(res, t("spk.mergeFail"), t))
     }
     if (alive.current) setBusy(false)
   }
 
   const head = (
-    <div className="mb-1.5 text-[10.5px] font-medium tracking-[0.04em] text-text-3 uppercase">
-      Hablantes
+    <div className="mb-1.5 text-fs-micro font-medium tracking-[0.04em] text-text-3 uppercase">
+      {t("spk.title")}
     </div>
   )
 
@@ -212,9 +236,9 @@ export function SpeakersBlock({
     return (
       <div className="mt-3" aria-busy="true">
         {head}
-        <div role="status" className="flex items-center gap-2 py-1 text-[11.5px] text-text-2">
+        <div role="status" className="flex items-center gap-2 py-1 text-fs-secondary text-text-2">
           <Spinner className="size-3" />
-          Identificando hablantes… Esto puede tardar un poco; el texto se actualizará solo.
+          {t("spk.identifying")}
         </div>
       </div>
     )
@@ -223,9 +247,9 @@ export function SpeakersBlock({
     return (
       <div className="mt-3" aria-busy="true">
         {head}
-        <div className="flex items-center gap-2 py-1 text-[11.5px] text-text-2">
+        <div className="flex items-center gap-2 py-1 text-fs-secondary text-text-2">
           <Spinner className="size-3" />
-          Cargando hablantes…
+          {t("spk.loading")}
         </div>
       </div>
     )
@@ -243,9 +267,9 @@ export function SpeakersBlock({
         {head}
         <div
           role="alert"
-          className="flex flex-wrap items-center gap-2 text-[11.5px] text-destructive"
+          className="flex flex-wrap items-center gap-2 text-fs-secondary text-destructive"
         >
-          {data.message || "No se pudo cargar la lista de hablantes."}
+          {data.message || t("spk.loadFail")}
           <button
             type="button"
             className="font-medium underline underline-offset-2"
@@ -254,7 +278,7 @@ export function SpeakersBlock({
               void load()
             }}
           >
-            Reintentar
+            {t("spk.retry")}
           </button>
         </div>
       </div>
@@ -264,8 +288,8 @@ export function SpeakersBlock({
     return (
       <div className="mt-3">
         {head}
-        <p className="text-[11.5px] text-text-2">
-          Sin identificación de hablantes para esta reunión.
+        <p className="text-fs-secondary text-text-2">
+          {t("spk.none")}
         </p>
       </div>
     )
@@ -277,36 +301,36 @@ export function SpeakersBlock({
   const same = !from || !into || from === into
 
   return (
-    <section className="mt-3" aria-label="Hablantes">
+    <section className="mt-3" aria-label={t("spk.title")}>
       {head}
       {conflict ? (
         <div
           role="alert"
-          className="mb-2 flex flex-wrap items-center gap-2 rounded-lg bg-warning/10 px-3 py-2 text-[11.5px] text-text ring-1 ring-warning/30"
+          className="mb-2 flex flex-wrap items-center gap-2 rounded-lg bg-warning/10 px-3 py-2 text-fs-secondary text-foreground ring-1 ring-warning/30"
         >
           <span className="min-w-0 flex-1 basis-48">
-            El documento se ha editado a mano. Regenerar perderá esas ediciones.
+            {t("spk.edited")}
           </span>
           <Button
             type="button"
             variant="secondary"
             size="sm"
             disabled={busy}
-            className="h-8 rounded-lg px-3 text-[11.5px]"
+            className="h-8 rounded-lg px-3 text-fs-secondary"
             onClick={() =>
               void regenerate(conflict)
             }
           >
-            Regenerar igualmente
+            {t("spk.regen")}
           </Button>
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            className="h-8 rounded-lg px-3 text-[11.5px]"
+            className="h-8 rounded-lg px-3 text-fs-secondary"
             onClick={() => setConflict(null)}
           >
-            Dejar como está
+            {t("spk.keep")}
           </Button>
         </div>
       ) : null}
@@ -325,7 +349,7 @@ export function SpeakersBlock({
               >
                 <label
                   htmlFor={inputId}
-                  className="w-full truncate text-[11.5px] font-medium text-text-2 sm:w-[34%] sm:max-w-[190px]"
+                  className="w-full truncate text-fs-secondary font-medium text-text-2 sm:w-[34%] sm:max-w-[190px]"
                   title={labelOf(id)}
                 >
                   {labelOf(id)}
@@ -343,24 +367,24 @@ export function SpeakersBlock({
                     setDrafts((d) => ({ ...d, [id]: v }))
                     if (errs[id]) setErrs((x) => ({ ...x, [id]: "" }))
                   }}
-                  className="h-8 min-w-0 flex-1 basis-32 rounded-lg px-2.5 text-[12.5px]"
+                  className="h-8 min-w-0 flex-1 basis-32 rounded-lg px-2.5 text-fs-body"
                 />
                 <Button
                   type="submit"
                   variant="secondary"
                   size="sm"
                   disabled={busy || (drafts[id] ?? "").trim() === labelOf(id)}
-                  className="h-8 rounded-lg px-3 text-[11.5px]"
-                  aria-label={`Renombrar a ${labelOf(id)}`}
+                  className="h-8 rounded-lg px-3 text-fs-secondary"
+                  aria-label={t("spk.renameAria", { name: labelOf(id) })}
                 >
-                  Renombrar
+                  {t("spk.rename")}
                 </Button>
               </form>
               {err ? (
                 <p
                   id={`${inputId}-err`}
                   role="alert"
-                  className="mt-1 text-[10.5px] text-destructive"
+                  className="mt-1 text-fs-micro text-destructive"
                 >
                   {err}
                 </p>
@@ -372,8 +396,8 @@ export function SpeakersBlock({
 
       {ids.length > 1 ? (
         <div className="mt-3 border-t border-border/60 pt-3">
-          <div className="mb-1.5 text-[11.5px] font-medium text-text-2">
-            Fusionar dos hablantes
+          <div className="mb-1.5 text-fs-secondary font-medium text-text-2">
+            {t("spk.mergeTitle")}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <SelectField
@@ -382,14 +406,15 @@ export function SpeakersBlock({
               onChange={(v) => {
                 setFrom(v)
                 setMergeErr("")
+                setMergeArmed(false)
               }}
-              ariaLabel="Fusionar (origen)"
-              placeholder="Origen"
+              ariaLabel={t("spk.mergeFromAria")}
+              placeholder={t("spk.from")}
               className="w-[170px]"
               disabled={busy}
             />
-            <span aria-hidden className="text-[11.5px] text-text-3">
-              en
+            <span aria-hidden className="text-fs-secondary text-text-3">
+              {t("spk.in")}
             </span>
             <SelectField
               value={into}
@@ -397,34 +422,42 @@ export function SpeakersBlock({
               onChange={(v) => {
                 setInto(v)
                 setMergeErr("")
+                setMergeArmed(false)
               }}
-              ariaLabel="Fusionar en (destino)"
-              placeholder="Destino"
+              ariaLabel={t("spk.mergeIntoAria")}
+              placeholder={t("spk.into")}
               className="w-[170px]"
               disabled={busy}
             />
             <Button
               type="button"
-              variant="secondary"
+              variant={mergeArmed ? "destructive" : "secondary"}
               size="sm"
               disabled={busy || same}
-              onClick={() => void merge()}
-              className="h-8 rounded-lg px-3 text-[11.5px]"
+              onClick={armMerge}
+              className="h-8 rounded-lg px-3 text-fs-secondary"
               aria-label={
-                !same ? `Fusionar ${labelOf(from)} en ${labelOf(into)}` : "Fusionar"
+                mergeArmed
+                  ? t("spk.confirmMerge")
+                  : !same
+                    ? t("spk.mergeAria", { a: labelOf(from), b: labelOf(into) })
+                    : t("spk.merge")
               }
             >
               {busy ? <Spinner className="size-3" /> : null}
-              Fusionar
+              {mergeArmed ? t("spk.confirmMerge") : t("spk.merge")}
             </Button>
+            <span className="sr-only" aria-live="polite">
+              {mergeArmed ? t("spk.confirmMerge") : ""}
+            </span>
           </div>
           {from && into && from === into ? (
-            <p className="mt-1 text-[10.5px] text-text-3">
-              Elige dos hablantes distintos.
+            <p className="mt-1 text-fs-micro text-text-3">
+              {t("spk.pickTwo")}
             </p>
           ) : null}
           {mergeErr ? (
-            <p role="alert" className="mt-1 text-[10.5px] text-destructive">
+            <p role="alert" className="mt-1 text-fs-micro text-destructive">
               {mergeErr}
             </p>
           ) : null}

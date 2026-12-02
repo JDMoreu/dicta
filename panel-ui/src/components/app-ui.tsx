@@ -20,11 +20,11 @@ export function PaneHead({
   return (
     <div className="mb-4 flex items-end justify-between gap-4 px-0.5">
       <div className="min-w-0">
-        <h2 className="text-[19px] leading-6 font-semibold tracking-[-0.012em]">
+        <h1 className="font-display text-fs-display leading-7 font-semibold tracking-[-0.012em]">
           {title}
-        </h2>
+        </h1>
         {hint ? (
-          <p className="mt-0.5 text-[12px] leading-4 text-muted-foreground">
+          <p className="mt-0.5 text-fs-secondary leading-4 text-muted-foreground">
             {hint}
           </p>
         ) : null}
@@ -56,11 +56,11 @@ export function SettingsGroup({
     >
       {title || hint || action ? (
         <header className="flex items-center justify-between gap-3 px-4 pt-3.5 pb-2.5">
-          <h3 className="text-[12.5px] leading-4 font-semibold tracking-[0.005em]">
+          <h3 className="text-fs-body leading-4 font-semibold tracking-[0.005em]">
             {title}
           </h3>
           {action ?? (
-            <span className="max-w-[62%] text-right text-[11px] leading-4 text-muted-foreground">
+            <span className="max-w-[62%] text-right text-fs-micro leading-4 text-muted-foreground">
               {hint}
             </span>
           )}
@@ -110,6 +110,7 @@ export function SettingsRow({
   tone,
   className,
   stack,
+  narrowStack,
 }: {
   icon: string
   title: ReactNode
@@ -119,6 +120,8 @@ export function SettingsRow({
   tone?: "accent" | "danger" | "ok" | "neutral"
   className?: string
   stack?: boolean
+  /** Con poco ancho (ventana mínima) el control baja bajo el título. */
+  narrowStack?: boolean
 }) {
   if (stack) {
     return (
@@ -126,11 +129,11 @@ export function SettingsRow({
         <div className="flex items-start gap-3">
           <Tile icon={icon} tone={tone} />
           <div className="min-w-0 flex-1 pt-0.5">
-            <div className="text-[13px] leading-[18px] font-semibold">
+            <div className="text-fs-body leading-[18px] font-semibold">
               {title}
             </div>
             {sub ? (
-              <div className="mt-0.5 text-[11.5px] leading-4 text-muted-foreground">
+              <div className="mt-0.5 text-fs-secondary leading-4 text-muted-foreground">
                 {sub}
               </div>
             ) : null}
@@ -145,20 +148,28 @@ export function SettingsRow({
     <div
       className={cn(
         "flex min-h-[56px] items-center gap-3 px-4 py-2.5",
+        narrowStack && "@max-[640px]:flex-wrap",
         className,
       )}
     >
       <Tile icon={icon} tone={tone} />
       <div className="min-w-0 flex-1">
-        <div className="text-[13px] leading-[18px] font-semibold">{title}</div>
+        <div className="text-fs-body leading-[18px] font-semibold">{title}</div>
         {sub ? (
-          <div className="mt-0.5 text-[11.5px] leading-4 text-muted-foreground">
+          <div className="mt-0.5 text-fs-secondary leading-4 text-muted-foreground">
             {sub}
           </div>
         ) : null}
       </div>
       {control ? (
-        <div className="flex shrink-0 items-center gap-2">{control}</div>
+        <div
+          className={cn(
+            "flex shrink-0 items-center gap-2",
+            narrowStack && "@max-[640px]:basis-full @max-[640px]:pl-11 @max-[640px]:*:w-full",
+          )}
+        >
+          {control}
+        </div>
       ) : null}
       {children}
     </div>
@@ -181,13 +192,13 @@ export function ValuePill({
         // fuente reserva espacio de descendente y el número quedaba pegado
         // arriba (más aire abajo que arriba). Así el texto queda centrado de
         // verdad dentro de la píldora.
-        "inline-flex h-7 min-w-[54px] items-center justify-center rounded-full px-2.5 pt-[2px] pb-[2px] font-mono text-[11px] leading-none tabular-nums ring-1",
+        "inline-flex h-7 min-w-[54px] items-center justify-center rounded-full px-2.5 pt-[2px] pb-[2px] font-mono text-fs-micro leading-none tabular-nums ring-1",
         tone === "neutral" &&
           "bg-secondary text-text-2 ring-border/80",
         tone === "accent" && "bg-primary/10 text-primary ring-primary/15",
         tone === "danger" &&
-          "bg-destructive/10 text-destructive ring-destructive/15",
-        tone === "ok" && "bg-success/10 text-success ring-success/15",
+          "bg-destructive/6 text-destructive ring-destructive/15",
+        tone === "ok" && "bg-success/6 text-success ring-success/15",
         className,
       )}
     >
@@ -206,12 +217,12 @@ export function Tag({
   return (
     <span
       className={cn(
-        "inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-semibold ring-1",
+        "inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-fs-micro font-semibold ring-1",
         tone === "wait" && "bg-secondary text-text-2 ring-border",
         tone === "run" && "bg-primary/10 text-primary ring-primary/15",
-        tone === "ok" && "bg-success/10 text-success ring-success/15",
+        tone === "ok" && "bg-success/6 text-success ring-success/15",
         tone === "err" &&
-          "bg-destructive/10 text-destructive ring-destructive/15",
+          "bg-destructive/6 text-destructive ring-destructive/15",
         tone === "neutral" && "bg-secondary text-muted-foreground ring-border",
       )}
     >
@@ -228,9 +239,46 @@ export function Hint({
   className?: string
 }) {
   return (
-    <p className={cn("text-[11.5px] leading-4 text-muted-foreground", className)}>
+    <p className={cn("text-fs-secondary leading-4 text-muted-foreground", className)}>
       {children}
     </p>
+  )
+}
+
+export type StatusTone = "ok" | "err" | "wait"
+
+/**
+ * Aviso de resultado de una acción, igual en toda la app: 11 px, color por tono
+ * y anunciado al lector de pantalla (`alert` si es un error, `status` si no).
+ * `live={false}` cuando ya lo anuncia otra región (p. ej. dentro de un botón).
+ */
+export function Status({
+  tone = "wait",
+  live = true,
+  children,
+  className,
+  title,
+}: {
+  tone?: StatusTone
+  live?: boolean
+  children: ReactNode
+  className?: string
+  title?: string
+}) {
+  return (
+    <span
+      role={live ? (tone === "err" ? "alert" : "status") : undefined}
+      title={title}
+      className={cn(
+        "text-fs-micro",
+        tone === "ok" && "text-success",
+        tone === "err" && "text-destructive",
+        tone === "wait" && "text-text-2",
+        className,
+      )}
+    >
+      {children}
+    </span>
   )
 }
 
@@ -276,11 +324,11 @@ export function EmptyState({
         />
         <Icon name={icon} size={21} className="relative" />
       </div>
-      <p className="max-w-[380px] text-[12.5px] leading-5 font-medium">
+      <p className="max-w-[380px] text-fs-body leading-5 font-medium">
         {title}
       </p>
       {hint ? (
-        <p className="mt-1 max-w-[380px] text-[11.5px] leading-4 text-muted-foreground">
+        <p className="mt-1 max-w-[380px] text-fs-secondary leading-4 text-muted-foreground">
           {hint}
         </p>
       ) : null}

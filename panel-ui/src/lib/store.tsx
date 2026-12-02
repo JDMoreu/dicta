@@ -28,6 +28,8 @@ export type SectionId =
 interface AppContextValue {
   state: AppState | null
   ready: boolean
+  /** Varias consultas seguidas sin respuesta: Dicta no está escuchando. */
+  offline: boolean
   locale: Locale
   t: (key: string, vars?: Record<string, string | number>) => string
   send: (action: string, value?: unknown) => Promise<RpcResult>
@@ -43,6 +45,7 @@ const POLL_IDLE = 800
 const POLL_LIVE = 100
 const POLL_BACKGROUND = 700       // en segundo plano, ~1 refresco cada 2,8 s
 const CACHE_KEY = "dicta-state-v1"
+const OFFLINE_AFTER = 3            // consultas fallidas seguidas
 
 function cachedState(): AppState | null {
   try {
@@ -65,13 +68,18 @@ function cachedState(): AppState | null {
 export function AppProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AppState | null>(() => cachedState())
   const [section, setSection] = useState<SectionId>("dictado")
+  const [offline, setOffline] = useState(false)
   const stateRef = useRef<AppState | null>(state)
+  // Último estado que vino de Dicta (sin los cambios locales de `patch`).
+  const serverRef = useRef<AppState | null>(state)
+  const failsRef = useRef(0)
   const jsonRef = useRef(state ? JSON.stringify(state) : "")
   const autoChecked = useRef(false)
   const aliveRef = useRef(true)
 
   const adopt = useCallback((next: AppState | null) => {
     if (!next) return false
+    serverRef.current = next
     const json = JSON.stringify(next)
     if (json === jsonRef.current) return false
     jsonRef.current = json
@@ -85,11 +93,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return true
   }, [])
 
+  const noteFetch = useCallback((ok: boolean) => {
+    failsRef.current = ok ? 0 : failsRef.current + 1
+    setOffline(failsRef.current >= OFFLINE_AFTER)
+  }, [])
+
   const refresh = useCallback(async () => {
     const next = await fetchState()
+    noteFetch(!!next)
     if (next) adopt(next)
     return next
-  }, [adopt])
+  }, [adopt, noteFetch])
 
   useEffect(() => {
     aliveRef.current = true
@@ -108,6 +122,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const wait = !document.hasFocus() && !live && stateRef.current
       if (live || document.hasFocus() || !stateRef.current || sleepy % 4 === 1) {
         const next = await fetchState()
+        if (aliveRef.current) noteFetch(!!next)
         if (aliveRef.current && next) adopt(next)
       }
       if (!aliveRef.current) return
@@ -118,12 +133,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
       aliveRef.current = false
       window.clearTimeout(timer)
     }
-  }, [adopt])
+  }, [adopt, noteFetch])
 
   const send = useCallback(
     async (action: string, value?: unknown) => {
       const result = await rpc(action, value)
-      void refresh()
+      if (result.ok !== false) {
+        void refresh()
+        return result
+      }
+      // Dicta no lo aplicó: se deshace el cambio local (`patch`) con su estado
+      // real; si no responde, con el último que llegó de Dicta.
+      const next = await refresh()
+      const prev = serverRef.current
+      if (!next && prev && aliveRef.current) {
+        const json = JSON.stringify(prev)
+        jsonRef.current = json
+        stateRef.current = prev
+        setState(prev)
+      }
       return result
     },
     [refresh],
@@ -198,6 +226,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     () => ({
       state,
       ready: !!state,
+      offline,
       locale,
       t,
       send,
@@ -206,7 +235,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       section,
       setSection,
     }),
-    [state, locale, t, send, refresh, patch, section],
+    [state, offline, locale, t, send, refresh, patch, section],
   )
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>

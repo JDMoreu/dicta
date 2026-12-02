@@ -7,9 +7,29 @@ Aquí tienes, **de la versión más nueva a la más antigua**, qué cambió en c
 una, por qué y qué se solucionó. Cada versión publicada en GitHub conserva su
 paquete portable descargable, así que siempre puedes volver a una anterior.
 
-- **Última versión publicada:** v1.1.0
+- **Última versión publicada:** v1.2.0
 - **Cómo se usa:** descarga el ZIP portable de la release, descomprímelo y abre
   `dicta.exe`. No hace falta instalar Python, ni Chrome, ni nada más.
+
+---
+
+## v1.2.0 — 2 de diciembre de 2026
+
+**Revisión de la interfaz del panel, sin cambiar su aspecto.**
+
+**Qué cambió**
+
+- **Accesibilidad:** el foco por teclado se ve con un anillo sólido. La captura
+  de atajos se maneja solo con teclado (Tab, Intro y Esc) y anuncia lo que pasa.
+- **Contraste:** etiquetas de estado, interruptores apagados y el botón de
+  iniciar reunión cumplen el mínimo de legibilidad en claro y en oscuro.
+- **Botón de iniciar reunión:** azul liso en vez de degradado, con texto legible.
+- **Movimiento:** con «reducir movimiento» activado en Windows, la interfaz no
+  desliza ni parpadea.
+- **Textos:** «Ajuste» pasa a «Dictado», y los mensajes de subida, error y
+  cancelación son más claros y se leen en voz alta.
+- **Confirmaciones:** cancelar una reunión y fusionar hablantes piden confirmar
+  con el mismo patrón que eliminar.
 
 ---
 

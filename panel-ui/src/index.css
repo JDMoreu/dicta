@@ -63,6 +63,23 @@
   --brand-1: #22c7d6;
   --brand-2: #0066cc;
   --brand-3: #7b61ff;
+
+  /* Escala de DESIGN.md: seis pasos de letra (22/16/14/13/12/11 px, en rem),
+     cuatro duraciones y tres curvas. No dependen del tema. */
+  --fs-display: 1.375rem;
+  --fs-title: 1rem;
+  --fs-row: 0.875rem;
+  --fs-body: 0.8125rem;
+  --fs-secondary: 0.75rem;
+  --fs-micro: 0.6875rem;
+
+  --t-micro: 120ms;
+  --t-fast: 180ms;
+  --t-base: 240ms;
+  --t-slow: 320ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.64, 0, 0.78, 0);
+  --ease-spring: cubic-bezier(0.34, 1.32, 0.64, 1);
 }
 
 .dark {
@@ -145,6 +162,22 @@
     "Segoe UI Variable Text", "Segoe UI Variable Display", "Segoe UI",
     system-ui, "Helvetica Neue", sans-serif;
   --font-mono: "Cascadia Mono", ui-monospace, Consolas, monospace;
+  /* Corte óptico de títulos: misma familia del sistema, eje opsz grande. */
+  --font-display:
+    "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI",
+    system-ui, "Helvetica Neue", sans-serif;
+
+  /* `text-fs-*`: los seis pasos de DESIGN.md (prefijo fs- para no chocar con
+     los colores `text-secondary`, etc.). */
+  --text-fs-display: var(--fs-display);
+  --text-fs-title: var(--fs-title);
+  --text-fs-row: var(--fs-row);
+  --text-fs-body: var(--fs-body);
+  --text-fs-secondary: var(--fs-secondary);
+  --text-fs-micro: var(--fs-micro);
+
+  --default-transition-duration: var(--t-fast);
+  --default-transition-timing-function: var(--ease-out);
 
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -159,7 +192,7 @@
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
   }
   html,
   body,
@@ -173,7 +206,7 @@
     overflow: clip;
   }
   body {
-    @apply bg-background text-foreground font-sans text-[13px] antialiased;
+    @apply bg-background text-foreground font-sans text-fs-body antialiased;
     overscroll-behavior: none;
     user-select: none;
     cursor: default;
@@ -201,42 +234,31 @@
   }
 }
 
-@keyframes dlg-in {
-  from {
-    opacity: 0;
+/* Movimiento reducido: el cambio se sigue viendo (fundido corto), pero sin
+   desplazamientos, zoom ni pulsos infinitos. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition-duration: var(--t-micro) !important;
+    scroll-behavior: auto !important;
   }
-  to {
-    opacity: 1;
+  .animate-in,
+  .animate-out {
+    animation-duration: var(--t-micro) !important;
+    --tw-enter-translate-x: 0 !important;
+    --tw-enter-translate-y: 0 !important;
+    --tw-enter-scale: 1 !important;
+    --tw-enter-rotate: 0 !important;
+    --tw-exit-translate-x: 0 !important;
+    --tw-exit-translate-y: 0 !important;
+    --tw-exit-scale: 1 !important;
+    --tw-exit-rotate: 0 !important;
   }
-}
-
-@keyframes dlg-box-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes brand-pan {
-  from {
-    background-position: 0% 50%;
-  }
-  to {
-    background-position: 100% 50%;
-  }
-}
-
-@keyframes rec-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.35;
+  /* Los puntos que laten (REC, arranque, descarga) quedan fijos y encendidos. */
+  .animate-pulse {
+    animation: none !important;
+    opacity: 1 !important;
   }
 }
 

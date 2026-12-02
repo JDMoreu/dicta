@@ -60,7 +60,7 @@ primera vez. En CPU tarda unos 6 minutos por cada hora de audio (medido en un Ry
 
 ## Cómo se usa (sin instalar nada)
 
-1. Descarga **`dicta-portable-1.1.0-windows-x64.zip`** desde
+1. Descarga **`dicta-portable-1.2.0-windows-x64.zip`** desde
    [Releases](https://github.com/JDMoreu/dicta/releases/latest).
 2. Descomprímelo en una carpeta escribible (p. ej. `%LOCALAPPDATA%\Programs\dicta`).
 3. Ejecuta **`dicta.exe`** y acepta el aviso de administrador.
@@ -87,7 +87,7 @@ en `models\`, se descarga solo la primera vez desde HuggingFace.
 
 Secciones **Dictado**, **Diccionario**, **Reunión**, **Audios y documentos**,
 **Atajos de teclado** y **Apariencia**. En el pie, el motor activo y la versión
-(`Actualizado · v1.1.0`).
+(`Actualizado · v1.2.0`).
 
 | Dictado: idioma, motor, modelo y micrófono | Reunión: grabando sistema + micrófono |
 |---|---|

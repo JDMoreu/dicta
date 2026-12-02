@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react"
 import { AppShell } from "@/components/app-shell"
 import { AppProvider, useApp } from "@/lib/store"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -8,10 +9,20 @@ import { MediaSection } from "@/sections/media"
 import { ShortcutsSection } from "@/sections/shortcuts"
 import { AppearanceSection } from "@/sections/appearance"
 
+/** Sin estado en caché y Dicta sin responder: a los 5 s se dice por qué. */
+const BOOT_WAIT = 5000
+
 function Boot() {
+  const { t } = useApp()
+  const [late, setLate] = useState(false)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setLate(true), BOOT_WAIT)
+    return () => window.clearTimeout(timer)
+  }, [])
+
   return (
-    <div className="grid h-full place-items-center bg-background">
-      <div className="flex flex-col items-center gap-4">
+    <div className="grid h-full place-items-center bg-background" aria-busy="true">
+      <div className="relative flex flex-col items-center gap-4">
         <div className="flex h-10 items-end gap-[4px]">
           {[12, 20, 31, 38, 27, 33, 18, 24, 13].map((h, i) => (
             <span
@@ -27,8 +38,11 @@ function Boot() {
             />
           ))}
         </div>
-        <span className="text-[11px] font-medium tracking-[0.16em] text-text-3">
+        <span className="text-fs-micro font-medium tracking-[0.16em] text-text-3">
           Dicta
+        </span>
+        <span role="status" className="absolute top-full mt-3 whitespace-nowrap text-fs-secondary text-destructive">
+          {late ? t("ui.offline") : ""}
         </span>
       </div>
     </div>

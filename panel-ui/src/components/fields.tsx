@@ -41,7 +41,7 @@ export function SelectField({
       <SelectTrigger
         aria-label={ariaLabel}
         className={cn(
-          "h-8 w-[228px] max-w-full rounded-[9px] border-border/80 bg-secondary px-2.5 text-[12.5px] font-medium shadow-none transition-colors hover:border-border hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring/40 data-[size=default]:h-8 data-[state=open]:rounded-b-none data-[state=open]:border-b-transparent dark:bg-secondary dark:hover:bg-secondary",
+          "h-8 w-[228px] max-w-full rounded-[9px] border-border/80 bg-secondary px-2.5 text-fs-body font-medium shadow-none transition-colors hover:border-border hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring data-[size=default]:h-8 data-[state=open]:rounded-b-none data-[state=open]:border-b-transparent dark:bg-secondary dark:hover:bg-secondary",
           className,
         )}
       >
@@ -62,17 +62,17 @@ export function SelectField({
             value={o.value}
             disabled={o.disabled}
             title={o.note || o.label}
-            className="h-8 rounded-none pr-7 pl-2 text-[12.5px]"
+            className="h-8 rounded-none pr-7 pl-2 text-fs-body"
           >
             {o.icon ? <Icon name={o.icon} size={14} /> : null}
             <span className="min-w-0 flex-1 truncate">{o.label}</span>
             {o.badge ? (
-              <span className="shrink-0 rounded-full bg-primary/10 px-1.5 text-[10px] font-semibold text-primary">
+              <span className="shrink-0 rounded-full bg-primary/10 px-1.5 text-fs-micro font-semibold text-primary">
                 {o.badge}
               </span>
             ) : null}
             {o.note ? (
-              <span className="min-w-0 max-w-[45%] truncate text-[10.5px] text-muted-foreground">
+              <span className="min-w-0 max-w-[45%] truncate text-fs-micro text-muted-foreground">
                 {o.note}
               </span>
             ) : null}
@@ -96,6 +96,7 @@ export function Segmented({
   ariaLabel: string
   className?: string
 }) {
+  const index = options.findIndex((o) => o.value === value)
   return (
     <ToggleGroup
       type="single"
@@ -105,15 +106,27 @@ export function Segmented({
         if (v) onChange(v)
       }}
       className={cn(
-        "h-8 gap-0 rounded-[10px] bg-secondary p-0.5 ring-1 ring-border/70",
+        // Rejilla de columnas iguales: todas miden lo que la opción más ancha,
+        // así un único pulgar se desliza con `transform` de una a otra.
+        "relative grid h-8 auto-cols-fr grid-flow-col gap-0 rounded-[10px] bg-secondary p-0.5 ring-1 ring-border/70",
         className,
       )}
     >
+      {index >= 0 ? (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 rounded-[8px] bg-card shadow-lift transition-transform duration-(--t-fast) ease-(--ease-spring) motion-reduce:transition-none"
+          style={{
+            width: `calc((100% - 4px) / ${options.length})`,
+            transform: `translateX(${index * 100}%)`,
+          }}
+        />
+      ) : null}
       {options.map((o) => (
         <ToggleGroupItem
           key={o.value}
           value={o.value}
-          className="h-7 min-w-[64px] rounded-[8px] px-3 text-[12px] font-medium text-muted-foreground transition-colors data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-lift hover:text-foreground"
+          className="relative h-7 min-w-[64px] rounded-[8px] px-3 text-fs-secondary font-medium text-muted-foreground transition-[color,scale] duration-(--t-micro) hover:bg-transparent hover:text-foreground active:scale-[0.97] data-[state=on]:bg-transparent data-[state=on]:text-foreground"
         >
           {o.label}
         </ToggleGroupItem>

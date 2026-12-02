@@ -6,7 +6,14 @@ import {
 } from "react"
 import { Icon } from "@/components/Icon"
 import { AudioPreview } from "@/components/audio-preview"
-import { EmptyState, PaneHead, Spinner, Tag } from "@/components/app-ui"
+import {
+  EmptyState,
+  PaneHead,
+  Spinner,
+  Status,
+  Tag,
+  type StatusTone,
+} from "@/components/app-ui"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { SpeakersBlock } from "@/components/meeting-speakers"
@@ -23,11 +30,8 @@ const UPLOAD_STATE: Record<string, { key: string; tone: string }> = {
   error: { key: "ui.stError", tone: "err" },
 }
 
-function noteToneClass(tone: string) {
-  if (tone === "ok") return "text-success"
-  if (tone === "err") return "text-destructive"
-  return "text-text-2"
-}
+const prefersReducedMotion = () =>
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches
 
 function MediaCard({
   item,
@@ -49,7 +53,7 @@ function MediaCard({
   const [renameErr, setRenameErr] = useState("")
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState("")
-  const [noteTone, setNoteTone] = useState("wait")
+  const [noteTone, setNoteTone] = useState<StatusTone>("wait")
   const [flash, setFlash] = useState(false)
   const armTimer = useRef(0)
   const noteTimer = useRef(0)
@@ -66,7 +70,10 @@ function MediaCard({
   useEffect(() => {
     if (!focusStem || focusStem !== item.stem) return
     setFlash(true)
-    cardRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" })
+    cardRef.current?.scrollIntoView({
+      behavior: prefersReducedMotion() ? "auto" : "smooth",
+      block: "nearest",
+    })
     const timer = window.setTimeout(() => setFlash(false), 2200)
     const done = window.setTimeout(onFocused, 1500)
     return () => {
@@ -98,7 +105,7 @@ function MediaCard({
     }
   }, [renaming])
 
-  const showNote = (msg: string, tone: string, hold = 0) => {
+  const showNote = (msg: string, tone: StatusTone, hold = 0) => {
     setNote(msg)
     setNoteTone(tone)
     window.clearTimeout(noteTimer.current)
@@ -209,8 +216,8 @@ function MediaCard({
     <article
       ref={cardRef}
       className={cn(
-        "overflow-hidden rounded-xl bg-card ring-1 transition-shadow",
-        flash ? "ring-2 ring-primary/45 shadow-lift" : "ring-border",
+        "overflow-hidden rounded-xl bg-card shadow-lift transition-shadow",
+        flash && "ring-2 ring-primary/45",
       )}
     >
       <div className="flex items-center gap-3 px-3.5 py-3">
@@ -237,13 +244,13 @@ function MediaCard({
                 }}
                 onBlur={() => void commitRename()}
                 spellCheck={false}
-                className="h-6 min-w-0 rounded-md border-0 bg-secondary px-1.5 py-0 text-[12.5px] font-medium shadow-none ring-1 ring-border focus-visible:ring-2 focus-visible:ring-ring/50"
+                className="h-6 min-w-0 rounded-md border-0 bg-secondary px-1.5 py-0 text-fs-body font-medium shadow-none ring-1 ring-border focus-visible:ring-2 focus-visible:ring-ring"
               />
-              <span className="shrink-0 text-[11px] text-text-3">.md</span>
+              <span className="shrink-0 text-fs-micro text-text-3">.md</span>
             </div>
           ) : (
             <div
-              className="truncate text-[12.5px] font-medium text-text"
+              className="truncate text-fs-body font-medium text-foreground"
               title={item.name}
             >
               {item.name}
@@ -251,11 +258,9 @@ function MediaCard({
           )}
           <div className="mt-0.5 flex min-h-[14px] items-center gap-2">
             {meta ? (
-              <span className="text-[10.5px] text-text-3 tabular-nums">{meta}</span>
+              <span className="text-fs-micro text-text-3 tabular-nums">{meta}</span>
             ) : null}
-            {renameErr ? (
-              <span className="text-[10.5px] text-destructive">{renameErr}</span>
-            ) : null}
+            {renameErr ? <Status tone="err">{renameErr}</Status> : null}
           </div>
         </div>
 
@@ -301,7 +306,7 @@ function MediaCard({
             size="sm"
             className={cn(
               "h-8 rounded-lg",
-              armed ? "gap-1.5 px-2 text-[10.5px] text-white" : "w-8 px-0",
+              armed ? "gap-1.5 px-2 text-fs-micro text-white" : "w-8 px-0",
             )}
             disabled={busy || (!item.doc && !item.upName)}
             aria-label={t(armed ? "ui.confirmDelete" : "ui.docDelete")}
@@ -317,6 +322,9 @@ function MediaCard({
               </>
             )}
           </Button>
+          <span className="sr-only" aria-live="polite">
+            {armed ? t("ui.confirmDelete") : ""}
+          </span>
         </div>
       </div>
 
@@ -337,12 +345,12 @@ function MediaCard({
           {prog >= 0 ? (
             <span className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-border/70">
               <span
-                className="block h-full rounded-full bg-primary transition-[width] duration-300"
-                style={{ width: `${prog}%` }}
+                className="block h-full w-full rounded-full bg-primary transition-transform duration-(--t-slow)"
+                style={{ transform: `translateX(${prog - 100}%)` }}
               />
             </span>
           ) : (
-            <span className="text-[10.5px] text-text-3">
+            <span className="text-fs-micro text-text-3">
               {item.state === "transcribiendo" ? t("ui.statusTranscribing") : ""}
             </span>
           )}
@@ -351,11 +359,11 @@ function MediaCard({
 
       {open && item.transcribe ? (
         <div className="border-t border-border/70 px-3.5 py-3">
-          <div className="mb-1.5 text-[10.5px] font-medium tracking-[0.04em] text-text-3 uppercase">
+          <div className="mb-1.5 text-fs-micro font-medium tracking-[0.04em] text-text-3 uppercase">
             {t("ui.docTranscript")}
           </div>
           {failed ? (
-            <div className="flex items-center gap-2 text-[11.5px] text-destructive">
+            <div className="flex items-center gap-2 text-fs-secondary text-destructive">
               {t("ui.docLoadFail")}
               <button
                 type="button"
@@ -369,7 +377,7 @@ function MediaCard({
               </button>
             </div>
           ) : text === null ? (
-            <div className="flex items-center gap-2 py-1 text-[11.5px] text-text-2">
+            <div className="flex items-center gap-2 py-1 text-fs-secondary text-text-2">
               <Spinner className="size-3" />
               {t("ui.docLoading")}
             </div>
@@ -378,7 +386,7 @@ function MediaCard({
               tabIndex={0}
               role="region"
               aria-label={t("ui.docTranscript")}
-              className="max-h-[280px] overflow-auto overscroll-contain rounded-lg bg-secondary/45 px-3 py-2.5 text-[12px] leading-relaxed whitespace-pre-wrap text-text ring-1 ring-border/50"
+              className="max-h-[280px] overflow-auto overscroll-contain rounded-lg bg-secondary/45 px-3 py-2.5 text-fs-secondary leading-relaxed whitespace-pre-wrap text-foreground ring-1 ring-border/50"
             >
               {text || t("ui.docLoading")}
             </div>
@@ -406,7 +414,7 @@ function MediaCard({
             variant="ghost"
             size="sm"
             disabled={busy}
-            className="h-7 gap-1.5 rounded-md px-2 text-[10.5px] text-text-2"
+            className="h-7 gap-1.5 rounded-md px-2 text-fs-micro text-text-2"
             aria-label={t("ui.dlDocMd")}
             title={t("ui.dlDocMd")}
             onClick={() => void exportAs("md")}
@@ -419,7 +427,7 @@ function MediaCard({
             variant="ghost"
             size="sm"
             disabled={busy}
-            className="h-7 gap-1.5 rounded-md px-2 text-[10.5px] text-text-2"
+            className="h-7 gap-1.5 rounded-md px-2 text-fs-micro text-text-2"
             aria-label={t("ui.dlDocTxt")}
             title={t("ui.dlDocTxt")}
             onClick={() => void exportAs("txt")}
@@ -433,7 +441,7 @@ function MediaCard({
               variant="ghost"
               size="sm"
               disabled={busy}
-              className="h-7 gap-1.5 rounded-md px-2 text-[10.5px] text-text-2"
+              className="h-7 gap-1.5 rounded-md px-2 text-fs-micro text-text-2"
               aria-label={t("ui.dlAudio")}
               title={t("ui.dlAudio")}
               onClick={() => void exportAs("wav")}
@@ -443,15 +451,13 @@ function MediaCard({
             </Button>
           ) : null}
           {note ? (
-            <span
-              className={cn(
-                "ml-auto max-w-[55%] truncate text-[10.5px]",
-                noteToneClass(noteTone),
-              )}
+            <Status
+              tone={noteTone}
+              className="ml-auto max-w-[55%] truncate"
               title={note}
             >
               {note}
-            </span>
+            </Status>
           ) : null}
         </div>
       ) : null}
@@ -464,6 +470,7 @@ export function MediaSection() {
   const items = deriveMedia(state as AppState)
   const [uploading, setUploading] = useState(false)
   const [uploadNote, setUploadNote] = useState("")
+  const [uploadTone, setUploadTone] = useState<StatusTone>("wait")
   const [hover, setHover] = useState(false)
   const [focusStem, setFocusStem] = useState("")
   const inputRef = useRef<HTMLInputElement | null>(null)
@@ -482,15 +489,19 @@ export function MediaSection() {
   const upload = async (files: FileList | File[] | null) => {
     const list = files ? Array.from(files) : []
     if (!list.length || uploading) return
+    const n = list.length
     setUploading(true)
-    setUploadNote("…")
+    setUploadNote(n === 1 ? t("ui.upSending1") : t("ui.upSending", { n }))
+    setUploadTone("wait")
     try {
       const res = await uploadFiles(list)
       if (!res.ok) throw new Error("upload")
-      setUploadNote(`${list.length} →`)
+      setUploadNote(n === 1 ? t("ui.upDone1") : t("ui.upDone", { n }))
+      setUploadTone("ok")
       await refresh()
     } catch {
-      setUploadNote("error")
+      setUploadNote(t("ui.upFail"))
+      setUploadTone("err")
     }
     setUploading(false)
     if (inputRef.current) inputRef.current.value = ""
@@ -508,7 +519,7 @@ export function MediaSection() {
     <>
       <PaneHead title={t("ui.audiosDocs")} hint={t("ui.audiosDocsHint")}>
         {items.length ? (
-          <span className="text-[11px] text-text-3 tabular-nums">
+          <span className="text-fs-micro text-text-3 tabular-nums">
             {items.length}
           </span>
         ) : null}
@@ -542,8 +553,8 @@ export function MediaSection() {
         }}
         onDrop={onDrop}
         className={cn(
-          "group mb-3 flex w-full items-center gap-3 rounded-xl border border-dashed px-4 py-3 text-left outline-none transition-colors",
-          "focus-visible:ring-2 focus-visible:ring-ring/50",
+          "group mb-3 flex w-full items-center gap-3 rounded-xl border border-dashed px-4 py-3 text-left outline-none transition-[color,background-color,border-color,scale] duration-(--t-micro) active:scale-[0.99]",
+          "focus-visible:ring-2 focus-visible:ring-ring",
           hover
             ? "border-primary/60 bg-primary/6"
             : "border-border bg-card/55 hover:border-primary/35 hover:bg-secondary/40",
@@ -553,15 +564,21 @@ export function MediaSection() {
           {uploading ? <Spinner className="size-4" /> : <Icon name="upload" size={15} />}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-[12px] font-medium text-text">
+          <span className="block text-fs-secondary font-medium text-foreground">
             {t(hover ? "ui.pickFiles" : "ui.addAudioPick")}
           </span>
-          <span className="block truncate text-[10.5px] text-text-2">
+          <span className="block truncate text-fs-micro text-text-2">
             {t("ui.addAudioPickHint")}
           </span>
         </span>
-        <span className="shrink-0 text-[11px] text-text-3">{uploadNote}</span>
-        <span className="grid size-7 shrink-0 place-items-center rounded-md bg-secondary text-text-2 ring-1 ring-border/60 transition-colors group-hover:text-text">
+        <Status
+          live={false}
+          tone={uploadTone}
+          className={cn("shrink-0", uploadTone === "wait" && "text-text-3")}
+        >
+          {uploadNote}
+        </Status>
+        <span className="grid size-7 shrink-0 place-items-center rounded-md bg-secondary text-text-2 ring-1 ring-border/60 transition-colors group-hover:text-foreground">
           <Icon name="plus" size={14} />
         </span>
       </button>

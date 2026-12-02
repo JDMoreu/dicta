@@ -79,7 +79,8 @@ export function DictionarySection() {
                   }
                 }}
                 placeholder={t("ui.dictPlaceholder")}
-                className="min-h-9 resize-none rounded-[9px] border-0 bg-secondary px-3 py-2 text-[12.5px] leading-5 shadow-none ring-1 ring-border/70 focus-visible:ring-2 focus-visible:ring-ring/40"
+                aria-label={t("ui.dictTerms")}
+                className="min-h-9 resize-none rounded-[9px] border-0 bg-secondary px-3 py-2 text-fs-body leading-5 shadow-none ring-1 ring-border/70 focus-visible:ring-2 focus-visible:ring-ring"
               />
               <Button
                 type="button"
@@ -101,9 +102,9 @@ export function DictionarySection() {
                     <span
                       key={w}
                       className={cn(
-                        "inline-flex h-7 items-center gap-1 rounded-full pr-1 pl-2.5 text-[11.5px] font-medium ring-1 transition-colors",
+                        "inline-flex h-7 items-center gap-1 rounded-full pr-1 pl-2.5 text-fs-secondary font-medium ring-1 transition-colors",
                         armed
-                          ? "bg-destructive/10 text-destructive ring-destructive/25"
+                          ? "bg-destructive/6 text-destructive ring-destructive/25"
                           : "bg-secondary text-text-2 ring-border/70",
                       )}
                     >
@@ -111,8 +112,8 @@ export function DictionarySection() {
                       <button
                         type="button"
                         className={cn(
-                          "grid size-5 place-items-center rounded-full outline-none transition-colors",
-                          "hover:bg-black/10 focus-visible:ring-2 focus-visible:ring-ring/60 dark:hover:bg-white/10",
+                          "grid size-5 place-items-center rounded-full outline-none transition-[color,background-color,scale] duration-(--t-micro) active:scale-90",
+                          "hover:bg-black/10 focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-white/10",
                           armed && "text-destructive",
                         )}
                         aria-label={
@@ -140,6 +141,9 @@ export function DictionarySection() {
                 hint={t("ui.dictMultiHint")}
               />
             )}
+            <span className="sr-only" aria-live="polite">
+              {confirm ? `${confirm}: ${t("ui.confirmRemove")}` : ""}
+            </span>
           </div>
         </SettingsGroup>
 

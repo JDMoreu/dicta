@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Icon } from "@/components/Icon"
 import { AudioPreview } from "@/components/audio-preview"
-import { SettingsGroup, SettingsRow, PaneHead, ValuePill, Hint, Spinner } from "@/components/app-ui"
+import { SettingsGroup, SettingsRow, PaneHead, ValuePill, Hint, Spinner, Status, type StatusTone } from "@/components/app-ui"
 import { SelectField, type FieldOption } from "@/components/fields"
 import { meterColorVar, meterZone } from "@/lib/meter"
 import { Button } from "@/components/ui/button"
@@ -107,7 +107,7 @@ function MicMeter() {
             value === null ? "—" : `${value} ${t("ui.micMeterDb")}`
           }
           title={t("ui.micMeterDrag")}
-          className="relative h-[22px] cursor-pointer touch-none rounded-[6px] bg-secondary/60 px-1 ring-1 ring-border/50 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          className="relative h-[22px] cursor-pointer touch-none rounded-[6px] bg-secondary/60 px-1 ring-1 ring-border/50 outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onPointerDown={(e) => {
             e.currentTarget.setPointerCapture(e.pointerId)
             updateFromX(e.clientX)
@@ -139,7 +139,7 @@ function MicMeter() {
                 <span
                   key={i}
                   className={cn(
-                    "h-[14px] min-w-0 flex-1 rounded-[1.5px] transition-[background-color,opacity] duration-100",
+                    "h-[14px] min-w-0 flex-1 rounded-[1.5px] transition-[background-color,opacity] duration-(--t-micro)",
                     on ? "" : "bg-border/70",
                   )}
                   style={
@@ -157,7 +157,7 @@ function MicMeter() {
             <span className="block h-[26px] w-[7px] rounded-full border-2 border-card bg-foreground shadow-[0_1px_3px_rgba(0,0,0,.35)]" />
           </span>
         </div>
-        <div className="mt-1 flex justify-between px-0.5 font-mono text-[9px] text-text-3">
+        <div className="mt-1 flex justify-between px-0.5 font-mono text-fs-micro text-text-3">
           <span>-80</span>
           <span>-60</span>
           <span>-40</span>
@@ -200,12 +200,13 @@ function WaitSlider() {
   )
 }
 
+/** Tope del aviso «Aplicando…» si Dicta no contesta. */
+const GPU_MAX_WAIT = 15000
+
 function GpuRow() {
-  const { state, t, send, patch } = useLoadedApp()
+  const { state, t, send, patch, refresh } = useLoadedApp()
   const devices = gpuDevices(state)
   const [applying, setApplying] = useState(false)
-  const [picked, setPicked] = useState("")
-  const started = useRef(0)
 
   const raw = state.gpu_device as unknown
   const current =
@@ -213,20 +214,6 @@ function GpuRow() {
       ? String((raw as { index?: number }).index ?? "auto")
       : String(raw ?? "auto")
 
-  useEffect(() => {
-    if (!applying) return
-    const timer = window.setInterval(() => {
-      const resolved =
-        state.gpu_device && typeof state.gpu_device === "object"
-          ? String((state.gpu_device as { index?: number }).index ?? "auto")
-          : String(state.gpu_device ?? "auto")
-      const elapsed = Date.now() - started.current
-      if ((resolved === picked && elapsed > 2000) || elapsed > 15000) {
-        setApplying(false)
-      }
-    }, 300)
-    return () => window.clearInterval(timer)
-  }, [applying, picked, state.gpu_device])
 
   if (!devices.length) return null
 
@@ -239,13 +226,23 @@ function GpuRow() {
     })),
   ]
 
-  const choose = (v: string) => {
+  const choose = async (v: string) => {
     if (applying || v === current) return
     setApplying(true)
-    setPicked(v)
-    started.current = Date.now()
     patch({ gpu_device: v })
-    void send("gpu_device", v === "auto" ? "auto" : { index: Number(v) })
+    const res = await send("gpu_device", v === "auto" ? "auto" : { index: Number(v) })
+    // El aviso acaba cuando Dicta confirma el dispositivo y su estado lo
+    // refleja (sin mínimo fijo); si no contesta, como mucho a los 15 s.
+    if (res.ok !== false) {
+      const want = String(res.gpu_device_resolved ?? "auto")
+      const until = Date.now() + GPU_MAX_WAIT
+      while (Date.now() < until) {
+        const next = await refresh()
+        if (next && String(next.gpu_device_resolved ?? "auto") === want) break
+        await new Promise((done) => window.setTimeout(done, 300))
+      }
+    }
+    setApplying(false)
   }
 
   const note = String(state.gpu_device_note || "").trim()
@@ -258,7 +255,7 @@ function GpuRow() {
         <span className="flex flex-col gap-1">
           <span>{t("ui.gpuHint")}</span>
           {applying ? (
-            <span className="inline-flex items-center gap-1.5 text-[10.5px] text-primary">
+            <span className="inline-flex items-center gap-1.5 text-fs-micro text-primary">
               <Spinner className="size-3" />
               {t("ui.gpuApplying")}
             </span>
@@ -270,7 +267,7 @@ function GpuRow() {
         <SelectField
           value={current}
           options={options}
-          onChange={choose}
+          onChange={(v) => void choose(v)}
           disabled={applying}
           ariaLabel={t("ui.gpuAria")}
         />
@@ -326,13 +323,18 @@ function MicTest() {
       : peak < 0.05
         ? t("ui.testLow")
         : t("ui.testOk")
+  const tone: StatusTone = active || peak < 0.05 || mt.silent ? "wait" : "ok"
 
   return (
     <SettingsRow
       stack
       icon="mic"
       title={active ? t("ui.testTitle") : t("ui.testDone")}
-      sub={message}
+      sub={
+        <Status tone={tone} className="text-fs-secondary">
+          {message}
+        </Status>
+      }
       control={
         <>
           <Button
@@ -359,7 +361,7 @@ function MicTest() {
       }
     >
       {active ? (
-        <div className="flex items-center gap-2 text-[11px] text-text-2">
+        <div className="flex items-center gap-2 text-fs-micro text-text-2">
           <Spinner className="size-3 text-primary" />
           {t("ui.testTitle")}
         </div>
@@ -457,6 +459,7 @@ export function DictationSection() {
             icon="timer"
             title={t("ui.grpWait")}
             sub={t("ui.waitHint")}
+            narrowStack
             control={<WaitSlider />}
           />
         </SettingsGroup>
@@ -492,6 +495,7 @@ export function DictationSection() {
             icon="sliders"
             title={t("ui.levelTitle")}
             sub={t("ui.levelHint")}
+            narrowStack
             control={<MicMeter />}
           />
           <MicTest />
@@ -510,7 +514,7 @@ export function DictationSection() {
                   patch({ start_with_windows: on })
                   void send("start_with_windows", on)
                 }}
-                className="data-[state=unchecked]:bg-[var(--text-3)]/55"
+                className="data-[state=unchecked]:bg-text-3/80"
               />
             }
           />
@@ -527,7 +531,7 @@ export function DictationSection() {
                   void send("check_updates", on)
                   if (on) void send("check_update")
                 }}
-                className="data-[state=unchecked]:bg-[var(--text-3)]/55"
+                className="data-[state=unchecked]:bg-text-3/80"
               />
             }
           />
