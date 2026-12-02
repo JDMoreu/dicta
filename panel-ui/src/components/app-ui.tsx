@@ -19,13 +19,13 @@ export function PaneHead({
   children?: ReactNode
 }) {
   // Propuesta C: título y ayuda en una línea; a la derecha, el estado de la
-  // actualización y «Listo» (antes en el pie de la ventana).
+  // actualización (antes en el pie de la ventana).
   return (
     <div
       data-pane-head
       className="mb-[18px] flex min-h-[34px] flex-wrap items-center gap-x-3.5 gap-y-2"
     >
-      {/* Título y ayuda centrados en la fila de «Listo» (34 px), como el mockup. */}
+      {/* Título y ayuda centrados en una fila de 34 px, como el mockup. */}
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3.5 gap-y-0.5">
         <h1 className="font-display text-fs-display leading-7 font-[650] tracking-[-0.015em]">
           {title}
@@ -47,6 +47,7 @@ export function SettingsGroup({
   className,
   action,
   stacked,
+  columns,
 }: {
   title?: string
   hint?: string
@@ -55,6 +56,11 @@ export function SettingsGroup({
   action?: ReactNode
   /** Propuesta C: la ayuda va bajo el título y las filas empiezan justo debajo. */
   stacked?: boolean
+  /**
+   * Filas en rejilla: una columna con poco lienzo y dos desde 880 px, con los
+   * filetes entre celdas. Lo que lleve `col-span-full` ocupa la fila entera.
+   */
+  columns?: boolean
 }) {
   return (
     <section
@@ -84,7 +90,13 @@ export function SettingsGroup({
           )}
         </header>
       ) : null}
-      <div className="divide-y divide-border/60">{children}</div>
+      {columns ? (
+        <div className="filas-rejilla grid grid-flow-row-dense gap-px @min-[880px]:grid-cols-2">
+          {children}
+        </div>
+      ) : (
+        <div className="divide-y divide-border/60">{children}</div>
+      )}
     </section>
   )
 }

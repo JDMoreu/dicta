@@ -106,8 +106,11 @@ transcribir, puntos en silencio), los atajos configurados (`hotkey`,
 los ajustes en dos columnas (Reconocimiento | Micrófono + Aplicación), que
 pasan a una sola por debajo de 880 px de lienzo y a tres (Reconocimiento |
 Micrófono | Aplicación) desde 1400 px. El estado de la actualización
-y «Listo» suben a la cabecera de cada sección y Salir baja al pie del raíl
-(desaparece la barra inferior). El resto sigue este documento: superficies
+sube a la cabecera de cada sección y Salir baja al pie del raíl
+(desaparece la barra inferior). No hay botón «Listo»: los ajustes se guardan
+al cambiarlos y el panel se cierra con el ✕ de la barra de la ventana (o
+Alt+F4); queda en la bandeja. La barra de la ventana no lleva línea divisoria
+ni el nombre «Dicta»: la marca ya está arriba del raíl. El resto sigue este documento: superficies
 sólidas sin bordes, azul de acción, filas con azulejo.
 
 **Desviaciones de la propuesta C** (aceptadas a propósito):
@@ -129,10 +132,19 @@ sólidas sin bordes, azul de acción, filas con azulejo.
 lienzo, el ancho útil de `.contenido` (contenedor de las `@container`):
 
 - El raíl va pegado al borde izquierdo y el contenido empieza **siempre a
-  20 px del raíl**; ocupa todo el ancho hasta 36 px del borde derecho. No se
-  centra un bloque de ancho máximo: dejaría un hueco a la izquierda. La
-  legibilidad en pantallas anchas la dan las columnas (tres desde 1400 px en
-  Dictado) y el ancho de lectura de la transcripción (90 caracteres).
+  20 px del raíl** y acaba **a 20 px del borde derecho**, en TODAS las
+  secciones: mismo margen a los dos lados y sin anchos máximos (ni centrados
+  ni fijos) que dejen hueco. La legibilidad en pantallas anchas la dan las
+  columnas, que se reorganizan con `@container` (a menos lienzo, una sola):
+  - Dictado: ajustes en 2 columnas desde 880 px y 3 desde 1400.
+  - Reunión: ajustes | grabación lado a lado desde 1100 px.
+  - Diccionario: Términos | Cómo se usa desde 880 px.
+  - Audios y documentos: tarjetas en 2 columnas desde 880 px y 3 desde
+    1400; la tarjeta abierta ocupa la fila entera.
+  - Atajos de teclado: las filas en 2 columnas desde 880 px, con filetes
+    entre celdas; la captura de un atajo ocupa la fila entera.
+  - Apariencia: Tema | La isla desde 1100 px.
+  El ancho de lectura de la transcripción sigue en 90 caracteres.
 - Tarjeta de estado: la onda mide 92 px de alto por debajo de 760 px de
   lienzo, 132 px de 760 a 1399 y 156 px desde 1400; se reduce, nunca se corta.
 - Reunión guardada: documento | Hablantes en dos columnas desde 900 px de

@@ -183,7 +183,9 @@ export function AppearanceSection() {
     <>
       <PaneHead title={t("ui.appearance")} hint={t("ui.appearanceHint")} />
 
-      <div className="space-y-3">
+      {/* Una columna con poco lienzo; desde 1100 px, Tema y La isla lado a
+          lado (antes no cabe el selector de tres opciones junto a su texto). */}
+      <div className="grid items-start gap-3 @min-[1100px]:grid-cols-2">
         <SettingsGroup title={t("ui.grpTheme")} hint={t("ui.grpThemeHint")}>
           <SettingsRow
             icon={state.theme === "dark" ? "moon" : "sun"}

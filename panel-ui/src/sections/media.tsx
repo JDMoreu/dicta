@@ -216,7 +216,8 @@ function MediaCard({
     <article
       ref={cardRef}
       className={cn(
-        "overflow-hidden rounded-xl bg-card shadow-lift transition-shadow",
+        "flex flex-col overflow-hidden rounded-xl bg-card shadow-lift transition-shadow",
+        open && "col-span-full",
         flash && "ring-2 ring-primary/45",
       )}
     >
@@ -408,7 +409,7 @@ function MediaCard({
       ) : null}
 
       {item.transcribe ? (
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-border/70 px-3.5 py-2">
+        <div className="mt-auto flex flex-wrap items-center gap-1.5 border-t border-border/70 px-3.5 py-2">
           <Button
             type="button"
             variant="ghost"
@@ -583,8 +584,12 @@ export function MediaSection() {
         </span>
       </button>
 
+      {/* Tarjetas en rejilla: una columna con poco lienzo, dos desde 880 px y
+          tres desde 1400 px. La tarjeta abierta (con su transcripción) ocupa
+          la fila entera; `dense` rellena con la siguiente el hueco que deja a
+          su lado, para que no quede espacio vacío. */}
       {items.length ? (
-        <div className="space-y-2">
+        <div className="grid grid-flow-row-dense gap-2 @min-[880px]:grid-cols-2 @min-[1400px]:grid-cols-3">
           {items.map((item) => (
             <MediaCard
               key={item.key}

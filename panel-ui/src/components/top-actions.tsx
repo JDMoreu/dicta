@@ -10,7 +10,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { Button } from "@/components/ui/button"
 import { verText } from "@/lib/format"
 import { useLoadedApp } from "@/lib/store"
 import {
@@ -80,8 +79,10 @@ function UpdDialogs({
 
 /**
  * Esquina superior derecha de cada sección (propuesta C): estado de la
- * actualización (o «sin conexión») y el botón «Listo» que oculta el panel.
- * Es lo que antes vivía en el pie; el botón de salir pasó al raíl.
+ * actualización (o «sin conexión»). Sin botón «Listo»: los ajustes se guardan
+ * al cambiarlos y lo único que hacía era ocultar el panel (`hide`), lo mismo
+ * que el ✕ de la barra de la ventana o Alt+F4 (el panel queda en la bandeja).
+ * El botón de salir está al pie del raíl.
  */
 export function TopActions() {
   const { state, t, send, offline } = useLoadedApp()
@@ -213,17 +214,6 @@ export function TopActions() {
           </span>
         </>
       ) : null}
-
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
-        className="ml-1 h-[34px] gap-[7px] rounded-[9px] px-[15px] text-fs-body font-semibold shadow-lift has-[>svg]:px-[15px]"
-        onClick={() => void send("hide")}
-      >
-        <Icon name="check" size={14} />
-        {t("ui.done")}
-      </Button>
 
       <UpdDialogs
         open={dialogOpen}

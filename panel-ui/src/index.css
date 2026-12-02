@@ -310,3 +310,30 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Barra de ventana integrada (la dibuja panel/desktop.js con WebView2): sin
+   línea divisoria bajo ella y sin el nombre «Dicta»; la marca ya está arriba
+   del raíl. El hueco de arrastre (.dtbar-drag) ocupa toda la barra, así que la
+   ventana se sigue moviendo desde cualquier punto vacío de la franja superior.
+   El selector lleva `.dt-desktop` (la clase que la barra pone en <html>) para
+   pesar más que sus reglas, que se inyectan después de esta hoja. */
+.dt-desktop .dtbar {
+  box-shadow: none;
+}
+.dt-desktop .dtbar-title {
+  display: none;
+}
+
+/* Filas de ajustes en rejilla (SettingsGroup con `columns`): cada fila traza su
+   filete arriba y a la izquierda, y la rejilla recorta los de la primera fila y
+   la primera columna. Así una celda vacía (número impar de filas) queda limpia,
+   sin un bloque gris. */
+.filas-rejilla {
+  --filete: color-mix(in oklab, var(--border) 60%, transparent);
+  overflow: hidden;
+}
+.filas-rejilla > * {
+  box-shadow:
+    0 -1px 0 0 var(--filete),
+    -1px 0 0 0 var(--filete);
+}

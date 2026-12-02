@@ -720,7 +720,9 @@ export function MeetingSection() {
   return (
     <>
       <PaneHead title={t("ui.meeting")} hint={t("ui.meetingHint")} />
-      <div className="space-y-3">
+      {/* Una columna con poco lienzo; desde 1100 px, los ajustes de la
+          reunión a la izquierda y la grabación a la derecha. */}
+      <div className="grid items-start gap-3 @min-[1100px]:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
         <SettingsGroup>
           <SourceRow />
           <MeetingMicRow />

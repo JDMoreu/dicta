@@ -268,7 +268,9 @@ export function ShortcutsSection() {
     <>
       <PaneHead title={t("ui.shortcuts")} hint={t("ui.shortcutsHint")} />
 
-      <SettingsGroup title={t("ui.grpKeys")} hint={t("ui.grpKeysHint")}>
+      {/* Una columna de filas con poco lienzo y dos desde 880 px; la captura
+          de un atajo ocupa la fila entera, bajo la pareja de su atajo. */}
+      <SettingsGroup columns title={t("ui.grpKeys")} hint={t("ui.grpKeysHint")}>
         {rows.map((row) => {
           const spec = currentSpec(state, row.target)
           const pretty = spec
@@ -312,7 +314,7 @@ export function ShortcutsSection() {
 
               {editing ? (
                 <div
-                  className="px-4 py-3.5"
+                  className="col-span-full px-4 py-3.5"
                   onKeyDown={(e) => {
                     // Esc desde cualquier botón de la captura también la cierra.
                     if (e.key === "Escape") {

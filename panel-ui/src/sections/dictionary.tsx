@@ -64,7 +64,9 @@ export function DictionarySection() {
     <>
       <PaneHead title={t("ui.dict")} hint={t("ui.dictPaneHint")} />
 
-      <div className="space-y-3">
+      {/* Una columna con poco lienzo; desde 880 px, los términos y «Cómo se
+          usa» lado a lado (los términos, más anchos). */}
+      <div className="grid items-start gap-3 @min-[880px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <SettingsGroup title={t("ui.dictTerms")}>
           <div className="px-4 py-3.5">
             <div className="flex items-start gap-2">

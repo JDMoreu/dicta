@@ -23,9 +23,6 @@ const RAIL: { id: SectionId; icon: string; key: string }[] = [
   { id: "apariencia", icon: "sun", key: "ui.appearance" },
 ]
 
-/** Secciones con el lienzo ancho de la propuesta C (tarjeta + dos columnas). */
-const WIDE: SectionId[] = ["dictado", "reunion"]
-
 function QuitButton() {
   const { t, send } = useLoadedApp()
   const [open, setOpen] = useState(false)
@@ -117,7 +114,6 @@ function Rail() {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { section } = useLoadedApp()
-  const wide = WIDE.includes(section)
   return (
     <div className="shell flex h-full min-h-0 overflow-clip">
       <Rail />
@@ -125,18 +121,12 @@ export function AppShell({ children }: { children: ReactNode }) {
         key={section}
         className="min-w-0 flex-1 overflow-x-clip overflow-y-auto animate-in fade-in-0 slide-in-from-bottom-1 duration-(--t-fast)"
       >
-        {/* El contenido empieza SIEMPRE a 20 px del raíl y ocupa todo el ancho
-            hasta 36 px del borde: sin huecos a la izquierda a ningún ancho.
-            Es el contenedor de las consultas @container, así que los cortes
-            (760, 880, 1400 px…) se miden sobre el ancho útil, como el mockup. */}
-        <div
-          className={cn(
-            "contenido @container w-full pt-[22px] pr-9 pb-10 pl-5",
-            // Fuera de Dictado y Reunión el contenido conserva su ancho de
-            // siempre (752 px); la cabecera sí ocupa todo el lienzo.
-            !wide && "[&>*:not([data-pane-head])]:max-w-[752px]",
-          )}
-        >
+        {/* En TODAS las secciones el contenido ocupa el ancho útil con el
+            mismo margen a los dos lados: 20 px tras el raíl y 20 px hasta el
+            borde derecho (sin anchos máximos que dejen hueco). Es el
+            contenedor de las consultas @container, así que las columnas
+            (880, 1100, 1400 px…) se cuentan sobre el ancho útil. */}
+        <div className="contenido @container w-full px-5 pt-[22px] pb-10">
           {children}
         </div>
       </main>
