@@ -167,7 +167,7 @@ export function AudioPreview({
   return (
     <div
       className={cn(
-        "flex items-center gap-2.5 rounded-[12px] bg-secondary/70 px-2 py-1.5 ring-1 ring-border/50",
+        "flex items-center gap-2.5 rounded-[12px] bg-secondary px-2 py-1.5 ring-1 ring-border/50",
         className,
       )}
     >

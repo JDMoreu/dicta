@@ -3082,6 +3082,47 @@ class TranscribeQueue:
         self._set(uid, status="listo", progress=100.0, doc=doc)
 
 
+
+def _retranscribe_doc(name):
+    """Reemplaza solo la transcripción, conservando el resto del documento."""
+    if not name or name != os.path.basename(name) or not name.lower().endswith(".md") or ".." in name or "\\" in name:
+        raise ValueError("Documento no válido")
+    doc = os.path.join(DOCS_DIR, name)
+    stem = os.path.splitext(name)[0]
+    with _uploads.lock:
+        entry = next((dict(i) for i in _uploads.items if i.get("doc") == stem), None)
+    path = _uploads.path_of(entry) if entry else os.path.join(AUDIOS_DIR, stem + ".wav")
+    if not os.path.isfile(doc) or not os.path.isfile(path):
+        raise ValueError("No se encontró el audio original")
+    audio = _decode_audio(path)
+    chunk = 26 * SAMPLE_RATE
+    hop = chunk - int(0.5 * SAMPLE_RATE)
+    full_text = ""
+    for start in range(0, len(audio), hop):
+        seg = np.ascontiguousarray(audio[start:start + chunk])
+        text = transcribe(seg, ensure_model(MODELS.get(app.model or "small", MODELS["small"])), app.language, app.prompt)
+        full_text = _merge_chunks(full_text, text) if full_text else text
+        if start + chunk >= len(audio):
+            break
+    with _speakers_lock:
+        with open(doc, "r", encoding="utf-8") as fh:
+            original = fh.read()
+        match = re.search(r"(?m)^## Transcripci[oó]n[^\S\r\n]*\r?\n", original, re.IGNORECASE)
+        if not match:
+            raise ValueError("No se encontró la sección de transcripción")
+        following = re.search(r"(?m)^## ", original[match.end():])
+        end = match.end() + following.start() if following else len(original)
+        updated = original[:match.end()] + "\n" + (full_text or "(audio sin voz)") + "\n\n" + original[end:]
+        temp = doc + ".retranscribe-" + uuid.uuid4().hex + ".tmp"
+        try:
+            with open(temp, "w", encoding="utf-8", newline="") as fh:
+                fh.write(updated)
+            os.replace(temp, doc)
+        finally:
+            if os.path.exists(temp):
+                os.remove(temp)
+
+
 def _safe_upload_name(name: str) -> str:
     """Nombre VISIBLE de una subida, siempre sin rutas ni separadores.
 
@@ -6166,6 +6207,14 @@ class ControlServer:
                     except Exception as e:
                         self._send(500, json.dumps(
                             {"error": str(e)}).encode("utf-8"))
+                    return
+                if action == "doc.retranscribe":
+                    try:
+                        _retranscribe_doc(str(msg.get("doc") or ""))
+                        self._send(200, b'{"ok":true}')
+                    except Exception as e:
+                        log(f"No se pudo volver a transcribir: {e}")
+                        self._send(400, b'{"ok":false}')
                     return
                 if action == "doc.save":
                     # Guardado del documento editado en la vista previa.

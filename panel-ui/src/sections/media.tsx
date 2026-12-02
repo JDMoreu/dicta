@@ -19,7 +19,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { SpeakersBlock } from "@/components/meeting-speakers"
 import { useMediaActions } from "@/components/use-media-actions"
-import { fetchDoc, uploadFiles, type AppState } from "@/lib/api"
+import { fetchDoc, rpcRaw, uploadFiles, type AppState } from "@/lib/api"
 import { baseName, docStem, fmtSize, fmtTime, isDiarizingDoc } from "@/lib/format"
 import { deriveMedia, type MediaItem } from "@/lib/media"
 import { useLoadedApp } from "@/lib/store"
@@ -49,6 +49,7 @@ function MediaCard({
   const [open, setOpen] = useState(false)
   const [text, setText] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
+  const [retranscribing, setRetranscribing] = useState(false)
   const { armed, arm, renaming, draft, setDraft, renameErr, renameInput, startRename, cancelRename, commitRename, busy, setBusy } = useMediaActions(item)
   const [note, setNote] = useState("")
   const [noteTone, setNoteTone] = useState<StatusTone>("wait")
@@ -94,6 +95,19 @@ function MediaCard({
     setNoteTone(tone)
     window.clearTimeout(noteTimer.current)
     if (hold) noteTimer.current = window.setTimeout(() => setNote(""), hold)
+  }
+
+  const retranscribe = async () => {
+    if (!item.doc || retranscribing) return
+    setRetranscribing(true)
+    showNote("", "wait")
+    const result = await rpcRaw({ action: "doc.retranscribe", doc: item.doc })
+    if (result.ok === true) {
+      const updated = await fetchDoc(item.doc)
+      if (updated !== null) { setText(updated); setFailed(false) }
+      else { setText(null); setFailed(true) }
+    } else showNote(t("ui.retranscribeFail"), "err")
+    setRetranscribing(false)
   }
 
   const exportAs = async (kind: "md" | "txt" | "wav") => {
@@ -178,6 +192,13 @@ function MediaCard({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
+          {item.play ? (
+            <Button type="button" variant="secondary" size="icon-sm" className="size-8 rounded-lg"
+              disabled={!item.doc || retranscribing} aria-label={t("ui.retranscribe")}
+              title={t("ui.retranscribe")} onClick={() => void retranscribe()}>
+              {retranscribing ? <Spinner className="size-3.5" /> : <Icon name="refresh" size={14} />}
+            </Button>
+          ) : null}
           {item.transcribe ? (
             <Button
               type="button"
@@ -217,7 +238,7 @@ function MediaCard({
               "h-8 rounded-lg",
               armed ? "gap-1.5 px-2 text-fs-micro text-white" : "w-8 px-0",
             )}
-            disabled={busy || (!item.doc && !item.upName)}
+            disabled={busy || retranscribing || (!item.doc && !item.upName)}
             aria-label={t(armed ? "ui.confirmDelete" : "ui.docDelete")}
             title={t(armed ? "ui.confirmDelete" : "ui.docDelete")}
             onClick={arm}
@@ -237,6 +258,7 @@ function MediaCard({
         </div>
       </div>
 
+      {retranscribing ? <div role="status" className="px-3.5 pb-2 text-fs-secondary text-text-2">{t("ui.statusTranscribing")}</div> : null}
       {item.play ? (
         <div className="px-3.5 pb-3">
           <AudioPreview name={item.play} />
@@ -295,7 +317,7 @@ function MediaCard({
               tabIndex={0}
               role="region"
               aria-label={t("ui.docTranscript")}
-              className="max-h-[280px] overflow-auto overscroll-contain rounded-lg bg-secondary/45 px-3 py-2.5 text-fs-secondary leading-relaxed text-foreground ring-1 ring-border/50"
+              className="max-h-[280px] overflow-auto overscroll-contain rounded-lg bg-secondary px-3 py-2.5 text-fs-secondary leading-relaxed text-foreground ring-1 ring-border/50"
             >
               <DocView source={text} empty={t("ui.docEmpty")} />
             </div>
@@ -317,13 +339,13 @@ function MediaCard({
       ) : null}
 
       {item.transcribe ? (
-        <div className="mt-auto flex flex-wrap items-center gap-1.5 border-t border-border/70 px-3.5 py-2">
+        <div className="mt-auto flex flex-wrap items-center justify-end gap-1.5 border-t border-border/70 px-3.5 py-2">
           <Button
             type="button"
             variant="ghost"
             size="sm"
             disabled={busy}
-            className="h-7 gap-1.5 rounded-md px-2 text-fs-micro text-text-2"
+            className="h-8 gap-1.5 rounded-lg px-2 text-fs-micro text-text-2"
             aria-label={t("ui.dlDocMd")}
             title={t("ui.dlDocMd")}
             onClick={() => void exportAs("md")}
@@ -336,7 +358,7 @@ function MediaCard({
             variant="ghost"
             size="sm"
             disabled={busy}
-            className="h-7 gap-1.5 rounded-md px-2 text-fs-micro text-text-2"
+            className="h-8 gap-1.5 rounded-lg px-2 text-fs-micro text-text-2"
             aria-label={t("ui.dlDocTxt")}
             title={t("ui.dlDocTxt")}
             onClick={() => void exportAs("txt")}
@@ -350,7 +372,7 @@ function MediaCard({
               variant="ghost"
               size="sm"
               disabled={busy}
-              className="h-7 gap-1.5 rounded-md px-2 text-fs-micro text-text-2"
+              className="h-8 gap-1.5 rounded-lg px-2 text-fs-micro text-text-2"
               aria-label={t("ui.dlAudio")}
               title={t("ui.dlAudio")}
               onClick={() => void exportAs("wav")}
@@ -362,7 +384,7 @@ function MediaCard({
           {note ? (
             <Status
               tone={noteTone}
-              className="ml-auto max-w-[55%] truncate"
+              className="w-full text-right"
               title={note}
             >
               {note}
@@ -466,7 +488,7 @@ export function MediaSection() {
           "focus-visible:ring-2 focus-visible:ring-ring",
           hover
             ? "border-primary/60 bg-primary/6"
-            : "border-border bg-card/55 hover:border-primary/35 hover:bg-secondary/40",
+            : "border-border bg-card hover:border-primary/35 hover:bg-secondary",
         )}
       >
         <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
