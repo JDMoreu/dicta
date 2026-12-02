@@ -270,7 +270,7 @@ export function ShortcutsSection() {
 
       {/* Una columna de filas con poco lienzo y dos desde 880 px; la captura
           de un atajo ocupa la fila entera, bajo la pareja de su atajo. */}
-      <SettingsGroup columns title={t("ui.grpKeys")} hint={t("ui.grpKeysHint")}>
+      <SettingsGroup title={t("ui.grpKeys")} hint={t("ui.grpKeysHint")}>
         {rows.map((row) => {
           const spec = currentSpec(state, row.target)
           const pretty = spec
