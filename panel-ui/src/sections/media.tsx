@@ -6,6 +6,7 @@ import {
 } from "react"
 import { Icon } from "@/components/Icon"
 import { AudioPreview } from "@/components/audio-preview"
+import { DocView } from "@/components/doc-view"
 import {
   EmptyState,
   PaneHead,
@@ -216,8 +217,7 @@ function MediaCard({
     <article
       ref={cardRef}
       className={cn(
-        "flex flex-col overflow-hidden rounded-xl bg-card shadow-lift transition-shadow",
-        open && "col-span-full",
+        "flex w-full min-w-0 flex-col overflow-hidden rounded-xl bg-card shadow-lift transition-shadow",
         flash && "ring-2 ring-primary/45",
       )}
     >
@@ -387,9 +387,9 @@ function MediaCard({
               tabIndex={0}
               role="region"
               aria-label={t("ui.docTranscript")}
-              className="max-h-[280px] overflow-auto overscroll-contain rounded-lg bg-secondary/45 px-3 py-2.5 text-fs-secondary leading-relaxed whitespace-pre-wrap text-foreground ring-1 ring-border/50"
+              className="max-h-[280px] overflow-auto overscroll-contain rounded-lg bg-secondary/45 px-3 py-2.5 text-fs-secondary leading-relaxed text-foreground ring-1 ring-border/50"
             >
-              {text || t("ui.docLoading")}
+              <DocView source={text} empty={t("ui.docEmpty")} />
             </div>
           )}
           {item.doc ? (
@@ -584,12 +584,10 @@ export function MediaSection() {
         </span>
       </button>
 
-      {/* Tarjetas en rejilla: una columna con poco lienzo, dos desde 880 px y
-          tres desde 1400 px. La tarjeta abierta (con su transcripción) ocupa
-          la fila entera; `dense` rellena con la siguiente el hueco que deja a
-          su lado, para que no quede espacio vacío. */}
+      {/* Una sola columna: todas las tarjetas, abiertas o cerradas, ocupan el
+          ancho útil completo, a cualquier ancho de ventana. */}
       {items.length ? (
-        <div className="grid grid-flow-row-dense gap-2 @min-[880px]:grid-cols-2 @min-[1400px]:grid-cols-3">
+        <div className="flex flex-col gap-2">
           {items.map((item) => (
             <MediaCard
               key={item.key}

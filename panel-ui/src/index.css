@@ -316,7 +316,12 @@
    del raíl. El hueco de arrastre (.dtbar-drag) ocupa toda la barra, así que la
    ventana se sigue moviendo desde cualquier punto vacío de la franja superior.
    El selector lleva `.dt-desktop` (la clase que la barra pone en <html>) para
-   pesar más que sus reglas, que se inyectan después de esta hoja. */
+   pesar más que sus reglas, que se inyectan después de esta hoja. La franja
+   se queda en 32 px (desktop.js declara 36 en `:root`): lo justo para los
+   botones de ventana, que ocupan todo su alto. */
+:root.dt-desktop {
+  --dtbar-h: 32px;
+}
 .dt-desktop .dtbar {
   box-shadow: none;
 }

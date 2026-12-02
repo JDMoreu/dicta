@@ -79,9 +79,10 @@ function Rail() {
   return (
     <nav
       aria-label={t("ui.sections")}
-      className="flex min-h-0 w-16 shrink-0 flex-col items-center gap-1.5 pt-4 pb-3.5"
+      className="flex min-h-0 w-16 shrink-0 flex-col items-center gap-1.5 py-5"
     >
-      {/* La marca de Dicta (onda y cursor, la del .exe), 26 px como el mockup. */}
+      {/* La marca de Dicta (onda y cursor, la del .exe), 26 px como el mockup.
+          Con 20 px arriba queda centrada con la fila del título. */}
       <BrandMark size={26} className="mb-3.5 shrink-0" />
       {RAIL.map((item) => {
         const active = section === item.id
@@ -123,10 +124,11 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         {/* En TODAS las secciones el contenido ocupa el ancho útil con el
             mismo margen a los dos lados: 20 px tras el raíl y 20 px hasta el
-            borde derecho (sin anchos máximos que dejen hueco). Es el
+            borde derecho (sin anchos máximos que dejen hueco). Arriba, 16 px
+            bajo la barra de ventana (el título cae a 19) y abajo, 20. Es el
             contenedor de las consultas @container, así que las columnas
             (880, 1100, 1400 px…) se cuentan sobre el ancho útil. */}
-        <div className="contenido @container w-full px-5 pt-[22px] pb-10">
+        <div className="contenido @container w-full px-5 pt-4 pb-5">
           {children}
         </div>
       </main>

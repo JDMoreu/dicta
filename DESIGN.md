@@ -128,6 +128,16 @@ sólidas sin bordes, azul de acción, filas con azulejo.
    es el único sitio donde aparecen colores fuera del azul de acción y de los
    de estado. Texto sobre su tinte medido ≥ 6,3:1 en claro y oscuro.
 
+**Márgenes verticales** (arriba y abajo pesan lo mismo que los lados):
+
+- La barra de ventana mide **32 px** (`--dtbar-h`, fijado en `index.css` por
+  encima de los 36 que declara `panel/desktop.js`). Solo lleva el hueco de
+  arrastre y los tres botones, que ocupan todo su alto.
+- El contenido empieza **16 px** bajo la barra (el título cae a 16–19 px) y
+  acaba con **20 px** abajo. Antes eran 22 y 40.
+- El raíl lleva 20 px arriba y abajo; así la marca queda centrada con la fila
+  de 34 px del título.
+
 **Ancho de la ventana** (mínimo 800×520, sin máximo). Se mide sobre el
 lienzo, el ancho útil de `.contenido` (contenedor de las `@container`):
 

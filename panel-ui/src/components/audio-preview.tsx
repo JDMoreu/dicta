@@ -248,7 +248,7 @@ export function AudioPreview({
           <canvas ref={canvasRef} className="block h-full w-full" />
         </div>
       )}
-      <span className="shrink-0 font-mono text-fs-micro tabular-nums text-text-2">
+      <span className="shrink-0 text-fs-micro tabular-nums text-text-2">
         {fmtTime(time)}
         {total > 0 ? ` / ${fmtTime(total)}` : ""}
       </span>
