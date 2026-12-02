@@ -11,6 +11,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { dragFromHead, HeadSlotContext } from "@/lib/app-head"
 import { useLoadedApp, type SectionId } from "@/lib/store"
 import { cn } from "@/lib/utils"
 
@@ -69,7 +70,8 @@ function QuitButton() {
 }
 
 /**
- * Raíl de la propuesta C: la marca arriba y solo iconos. La etiqueta de cada
+ * Raíl de la propuesta C: solo iconos. La marca no va aquí sino en el renglón
+ * superior, en la misma columna de 64 px (ver `AppShell`). La etiqueta de cada
  * sección va en `aria-label` (lector de pantalla) y en `title` (al pasar el
  * ratón); sin recuentos. Salir queda abajo del todo.
  */
@@ -79,12 +81,8 @@ function Rail() {
   return (
     <nav
       aria-label={t("ui.sections")}
-      className="flex min-h-0 w-16 shrink-0 flex-col items-center gap-1.5 pt-6 pb-5"
+      className="flex min-h-0 w-16 shrink-0 flex-col items-center gap-1.5 pt-5 pb-5"
     >
-      {/* La marca de Dicta (onda y cursor, la del .exe), 26 px como el mockup.
-          Con 24 px arriba queda centrada con la fila de 34 px del título, que
-          empieza a 20 px del borde superior. */}
-      <BrandMark size={26} className="mb-3.5 shrink-0" />
       {RAIL.map((item) => {
         const active = section === item.id
         const label = t(item.key)
@@ -116,24 +114,51 @@ function Rail() {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { section } = useLoadedApp()
+  const [headSlot, setHeadSlot] = useState<HTMLDivElement | null>(null)
   return (
-    <div className="shell flex h-full min-h-0 overflow-clip">
-      <Rail />
-      <main
-        key={section}
-        className="min-w-0 flex-1 overflow-x-clip overflow-y-auto animate-in fade-in-0 slide-in-from-bottom-1 duration-(--t-fast)"
-      >
-        {/* En TODAS las secciones el contenido ocupa el ancho útil con el
-            mismo margen a los dos lados: 20 px tras el raíl y 20 px hasta el
-            borde derecho (sin anchos máximos que dejen hueco). Arriba, 20 px
-            desde el borde de la ventana: la barra de ventana va superpuesta
-            (ver `.dtbar` en index.css), sin franja propia. Abajo, 20. Es el
-            contenedor de las consultas @container, así que las columnas
-            (880, 1100, 1400 px…) se cuentan sobre el ancho útil. */}
-        <div className="contenido @container w-full px-5 pt-5 pb-5">
-          {children}
+    <HeadSlotContext value={headSlot}>
+      <div className="shell flex h-full min-h-0 flex-col overflow-clip">
+        {/* Renglón superior, de lado a lado de la ventana y con el fondo del
+            panel (sin línea ni franja distinta): la marca en la columna del
+            raíl (64 px) y, en el hueco, la cabecera de la sección (`PaneHead`
+            la proyecta aquí): título, descripción y estado de la
+            actualización. En la ventana de escritorio los botones de ventana
+            de panel/desktop.js ocupan su extremo derecho con la misma altura
+            (`--app-head-h`; ver `.dt-desktop` en index.css) y el hueco les
+            reserva su ancho. La parte vacía arrastra la ventana. */}
+        <header
+          data-app-head
+          onMouseDown={dragFromHead}
+          className="flex h-(--app-head-h) shrink-0 items-center"
+        >
+          <div className="grid h-full w-16 shrink-0 place-items-center">
+            <BrandMark size={26} />
+          </div>
+          <div
+            ref={setHeadSlot}
+            data-head-slot
+            className="flex h-full min-w-0 flex-1 items-center px-5"
+          />
+        </header>
+        <div className="flex min-h-0 flex-1">
+          <Rail />
+          <main
+            key={section}
+            className="min-w-0 flex-1 overflow-x-clip overflow-y-auto animate-in fade-in-0 slide-in-from-bottom-1 duration-(--t-fast)"
+          >
+            {/* En TODAS las secciones el contenido ocupa el ancho útil con el
+                mismo margen a los dos lados: 20 px tras el raíl y 20 px hasta
+                el borde derecho (sin anchos máximos que dejen hueco). Arriba,
+                20 px desde el renglón superior (lo mismo que a los lados);
+                abajo, 20. Es el contenedor de las consultas @container, así
+                que las columnas (880, 1100, 1400 px…) se cuentan sobre el
+                ancho útil. */}
+            <div className="contenido @container w-full px-5 pt-5 pb-5">
+              {children}
+            </div>
+          </main>
         </div>
-      </main>
-    </div>
+      </div>
+    </HeadSlotContext>
   )
 }

@@ -71,10 +71,11 @@ Reglas de render (`dicta_ui.render_notch_rgba`):
 
 - Panel HTML/CSS (Chrome en modo aplicación, sin barra nativa del sistema: se
   elimina `WS_CAPTION` y se refuerza en cada tick).
-- **Sin cabecera con marca**: el panel empieza DIRECTAMENTE en el raíl. La
-  marca vive en la ventana, la bandeja y el `.exe` y, como **única excepción**
-  dentro del panel, **arriba del raíl** desde la propuesta C (decisión del
-  usuario, como en el mockup): la misma onda y cursor de
+- **Sin cabecera de marca aparte**: el panel empieza con un único renglón
+  superior (ver «Márgenes verticales») y debajo el raíl. La marca vive en la
+  ventana, la bandeja y el `.exe` y, como **única excepción** dentro del panel,
+  **en la columna del raíl, en el renglón superior** desde la propuesta C
+  (decisión del usuario, como en el mockup): la misma onda y cursor de
   `dicta_icon.mark_wave_caret`, sin azulejo, 26 px y centrada en los 64 px del
   raíl (`BrandMark` en `components/brand-mark.tsx`). En ningún otro sitio del
   panel (cabeceras, tarjetas, estados vacíos) se repite. El tema
@@ -110,12 +111,12 @@ sube a la cabecera de cada sección y Salir baja al pie del raíl
 (desaparece la barra inferior). No hay botón «Listo»: los ajustes se guardan
 al cambiarlos y el panel se cierra con el ✕ de la barra de la ventana (o
 Alt+F4); queda en la bandeja. La barra de la ventana no lleva línea divisoria
-ni el nombre «Dicta»: la marca ya está arriba del raíl. El resto sigue este documento: superficies
+ni el nombre «Dicta»: la marca ya está en el renglón superior, sobre el raíl. El resto sigue este documento: superficies
 sólidas sin bordes, azul de acción, filas con azulejo.
 
 **Desviaciones de la propuesta C** (aceptadas a propósito):
 
-1. **Raíl solo iconos**, con la marca arriba. 64 px de ancho, sin etiquetas
+1. **Raíl solo iconos**, con la marca encima (en el renglón superior). 64 px de ancho, sin etiquetas
    visibles ni recuentos.
    Cada botón lleva su etiqueta en `aria-label` (lector de pantalla) y en
    `title` (al pasar el ratón); la sección activa es una superficie sólida con
@@ -130,20 +131,25 @@ sólidas sin bordes, azul de acción, filas con azulejo.
 
 **Márgenes verticales** (arriba y abajo pesan lo mismo que los lados):
 
-- La barra de ventana va **superpuesta** al contenido, sin franja propia:
-  transparente, sin línea ni sombra, con el mismo fondo que el panel. Solo
-  tiene dos piezas activas: el hueco de arrastre (la franja vacía de 20 px de
-  arriba) y los tres botones de ventana (32 px de alto, 3 × 46 de ancho) en la
-  esquina superior derecha, con el fondo del panel para que el contenido que
-  se desplaza por debajo no asome entre ellos. Reglas en `index.css`
-  (`.dt-desktop .dtbar…`), por encima de las que inyecta `panel/desktop.js`.
-- El contenido empieza a **20 px** del borde superior (lo mismo que a los
-  lados) y acaba con **20 px** abajo. La fila del título (`PaneHead`) reserva
-  a su derecha el hueco de los botones (`--dtbtns-w` − 20 + 14 px), así nunca
-  quedan encima del título ni de sus acciones. La parte vacía de esa fila
-  también arrastra la ventana, como una barra de título.
-- El raíl lleva 24 px arriba y 20 abajo; así la marca (26 px) queda centrada
-  con la fila de 34 px del título.
+- **Un solo renglón superior** (`[data-app-head]` en `app-shell.tsx`), de
+  lado a lado de la ventana y de **56 px** de alto (`--app-head-h`), con el
+  mismo fondo que el panel y sin línea ni sombra: no hay franja distinta ni
+  hueco vacío arriba. De izquierda a derecha: la marca (26 px, centrada en la
+  columna de 64 px del raíl), a 20 px el título de la sección (22 px) y su
+  descripción en la misma línea (13 px; si no cabe se corta con «…» y va
+  entera en `title`), el hueco de arrastre, el estado de la actualización y,
+  en la ventana de escritorio, los tres botones de ventana (3 × 46 px) pegados
+  al borde derecho y estirados al alto del renglón. Todo centrado en el mismo
+  eje. Cada sección proyecta ahí su cabecera (`PaneHead`, por portal).
+- La barra de `panel/desktop.js` se funde con ese renglón: mismo alto,
+  transparente y sin recoger el ratón salvo en los botones. El hueco de la
+  cabecera reserva su ancho más 12 px (`--dtbtns-w`), así nunca quedan encima
+  del texto ni del estado. Arrastra la parte vacía del renglón (y el texto o
+  la marca), nunca un control. Reglas en `index.css` (`.dt-desktop .dtbar…`),
+  por encima de las que inyecta `panel/desktop.js`.
+- El contenido empieza **20 px** bajo el renglón (lo mismo que a los lados) y
+  acaba con **20 px** abajo. El raíl lleva también 20 px arriba: su primer
+  botón queda a la altura del primer elemento de la sección.
 
 **Ancho de la ventana** (mínimo 800×520, sin máximo). Se mide sobre el
 lienzo, el ancho útil de `.contenido` (contenedor de las `@container`):
@@ -257,8 +263,8 @@ Windows (16, 20, 24, 28, 32, 36, 40, 48, 56, 64, 96, 128 y 256) y la bandeja se
 dibuja a `SM_CXSMICON` y se entrega 1:1: sin tallas exactas el sistema reescala
 y el icono pierde nitidez. El azulejo es **opaco** —blanco puro en claro,
 grafito `#0A0A0A` en oscuro, con filo de luz— y el mismo dibujo sirve a bandeja,
-`.exe`, ventana del panel y favicon: no pueden divergir. En el raíl del panel
-va la marca sola, sin azulejo, dibujada en SVG con la geometría de 180 unidades
+`.exe`, ventana del panel y favicon: no pueden divergir. En el panel (renglón
+superior, sobre el raíl) va la marca sola, sin azulejo, dibujada en SVG con la geometría de 180 unidades
 de la misma función (trazo grueso hasta 47 px físicos, fino desde 48): al ser
 vectorial no necesita la rejilla entera de las tallas pequeñas. La isla conserva
 `dicta_icon.wave_mark` (su onda con degradado es movimiento, no marca).

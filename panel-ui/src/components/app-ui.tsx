@@ -1,4 +1,5 @@
-import type { ComponentProps, MouseEvent, ReactNode } from "react"
+import type { ComponentProps, ReactNode } from "react"
+import { createPortal } from "react-dom"
 import { Button } from "@/components/ui/button"
 import {
   Tooltip,
@@ -7,28 +8,18 @@ import {
 } from "@/components/ui/tooltip"
 import { Icon } from "@/components/Icon"
 import { TopActions } from "@/components/top-actions"
+import { dragFromHead, useHeadSlot } from "@/lib/app-head"
 import { cn } from "@/lib/utils"
 
-type DesktopApi = { drag_window?: () => unknown }
-
 /**
- * La barra de ventana va superpuesta (ver `.dtbar` en index.css): su hueco de
- * arrastre es la franja de 20 px de arriba. La fila del título hace de barra
- * de título también: pulsar en su parte vacía (o en el texto) mueve la
- * ventana, como en una ventana nativa. Solo en la ventana de escritorio
- * (`html.dt-desktop`, que pone panel/desktop.js) y nunca sobre un control.
+ * Cabecera de la sección: título y descripción en una línea y, a la derecha,
+ * el estado de la actualización. No va en el contenido: se proyecta (portal)
+ * en el renglón superior que pone el shell, la franja de lado a lado de la
+ * ventana que comparte con la marca y los botones de ventana (ver
+ * `lib/app-head.ts`). El hueco vacío del renglón (`data-drag-gap`) arrastra la
+ * ventana; la descripción se corta con puntos suspensivos si no cabe (entera
+ * en `title`).
  */
-function dragFromHead(e: MouseEvent<HTMLDivElement>) {
-  if (e.button !== 0) return
-  if (!document.documentElement.classList.contains("dt-desktop")) return
-  const target = e.target as HTMLElement
-  if (target.closest("button, a, input, select, textarea, [role], [tabindex]")) return
-  const api = (window as { pywebview?: { api?: DesktopApi } }).pywebview?.api
-  if (typeof api?.drag_window !== "function") return
-  e.preventDefault()
-  void api.drag_window()
-}
-
 export function PaneHead({
   title,
   hint,
@@ -38,26 +29,30 @@ export function PaneHead({
   hint?: string
   children?: ReactNode
 }) {
-  // Propuesta C: título y ayuda en una línea; a la derecha, el estado de la
-  // actualización (antes en el pie de la ventana).
-  return (
+  const slot = useHeadSlot()
+  if (!slot) return null
+  return createPortal(
     <div
       data-pane-head
       onMouseDown={dragFromHead}
-      className="mb-[18px] flex min-h-[34px] flex-wrap items-center gap-x-3.5 gap-y-2"
+      className="flex h-full min-w-0 flex-1 items-center gap-3.5"
     >
-      {/* Título y ayuda centrados en una fila de 34 px, como el mockup. */}
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3.5 gap-y-0.5">
-        <h1 className="font-display text-fs-display leading-7 font-[650] tracking-[-0.015em]">
-          {title}
-        </h1>
-        {hint ? (
-          <p className="text-fs-body leading-[17px] text-text-2">{hint}</p>
-        ) : null}
-        {children}
-      </div>
+      <h1 className="shrink-0 font-display text-fs-display leading-7 font-[650] tracking-[-0.015em] whitespace-nowrap">
+        {title}
+      </h1>
+      {hint ? (
+        <p
+          title={hint}
+          className="min-w-0 truncate text-fs-body leading-[17px] text-text-2"
+        >
+          {hint}
+        </p>
+      ) : null}
+      {children}
+      <span data-drag-gap aria-hidden className="h-full min-w-6 flex-1" />
       <TopActions />
-    </div>
+    </div>,
+    slot,
   )
 }
 

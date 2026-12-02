@@ -97,6 +97,10 @@
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in: cubic-bezier(0.64, 0, 0.78, 0);
   --ease-spring: cubic-bezier(0.34, 1.32, 0.64, 1);
+
+  /* Alto del renglón superior (marca, título de la sección, estado y botones
+     de ventana). Lo usan el shell y la barra de desktop.js. */
+  --app-head-h: 56px;
 }
 
 .dark {
@@ -312,22 +316,22 @@
 }
 
 /* Barra de ventana integrada (la dibuja panel/desktop.js con WebView2),
-   SUPERPUESTA al contenido: no reserva franja propia. El shell empieza en el
-   borde superior y el contenido queda a 20 px de él, lo mismo que a los lados.
-   La barra es transparente, sin línea ni sombra, y deja pasar el ratón
-   (`pointer-events: none`) salvo en dos piezas:
-   - El hueco de arrastre (.dtbar-drag): la franja vacía de 20 px sobre el
-     contenido, de lado a lado hasta los botones. Lo engancha desktop.js
-     (`pywebview.api.drag_window()`); aquí solo se le da su alto. El hueco que
-     queda a la derecha del título en su fila también arrastra (PaneHead).
-   - Los botones (32 px de alto, 3 × 46 de ancho) en la esquina superior
-     derecha, con el fondo del panel para que el contenido que se desplaza por
-     debajo no asome entre ellos. El título reserva su hueco a la derecha
-     (`--dtbtns-w`), así nunca quedan encima de él ni de sus acciones.
+   FUNDIDA con el renglón superior del panel (`[data-app-head]` en
+   app-shell.tsx): una sola franja de lado a lado de la ventana, de
+   `--app-head-h` de alto, con el fondo del panel y sin línea ni sombra. La
+   barra de desktop.js se queda con ese mismo alto, transparente, y deja pasar
+   el ratón (`pointer-events: none`) salvo en sus botones:
+   - Los botones (3 × 46 px de ancho) se estiran al alto del renglón en su
+     extremo derecho, sobre el mismo fondo: su centro es el del renglón.
+   - Su hueco de arrastre (.dtbar-drag) no recoge el ratón: taparía el título
+     y el estado. Arrastra el propio renglón (`dragFromHead`), en su parte
+     vacía, con la misma llamada al backend.
+   - El hueco de la cabecera reserva a su derecha el ancho de los botones más
+     12 px (`--dtbtns-w`), así nunca quedan encima del texto ni del estado.
    El selector lleva `.dt-desktop` (la clase que la barra pone en <html>) para
    pesar más que sus reglas, que se inyectan después de esta hoja. */
 :root.dt-desktop {
-  --dtbar-h: 32px;
+  --dtbar-h: var(--app-head-h);
   --dtbtns-w: 138px;
 }
 .dt-desktop .shell {
@@ -342,18 +346,15 @@
   display: none;
 }
 .dt-desktop .dtbar-drag {
-  align-self: flex-start;
-  height: 20px;
-  pointer-events: auto;
+  pointer-events: none;
 }
 .dt-desktop .dtbar-btns {
-  background: var(--background);
+  margin-left: 0;
+  background: transparent;
   pointer-events: auto;
 }
-/* Hueco del título para los botones: su ancho menos el margen derecho del
-   contenido (20 px), más la separación de la fila (14 px). */
-.dt-desktop [data-pane-head] {
-  padding-right: calc(var(--dtbtns-w) - 20px + 14px);
+.dt-desktop [data-head-slot] {
+  padding-right: calc(var(--dtbtns-w) + 12px);
 }
 
 /* Filas de ajustes en rejilla (SettingsGroup con `columns`): cada fila traza su
