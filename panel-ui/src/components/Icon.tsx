@@ -21,6 +21,7 @@ const ICONS: Record<string, string> = {
   "pause": "<path d=\"M9.2 5.5v13M14.8 5.5v13\"/>",
   "stop": "<rect x=\"6.5\" y=\"6.5\" width=\"11\" height=\"11\" rx=\"2.5\"/>",
   "plus": "<path d=\"M12 5v14M5 12h14\"/>",
+  "minus": "<path d=\"M5 12h14\"/>",
   "x": "<path d=\"M6 6l12 12M18 6L6 18\"/>",
   "check": "<path d=\"M4.8 12.6l4.8 4.8L19.2 6.8\"/>",
   "trash": "<path d=\"M4.5 6.5h15\"/><path d=\"M9.5 6.5V4.8a1.3 1.3 0 0 1 1.3-1.3h2.4a1.3 1.3 0 0 1 1.3 1.3v1.7\"/><path d=\"M6.5 6.5l1 12.1a1.6 1.6 0 0 0 1.6 1.4h5.8a1.6 1.6 0 0 0 1.6-1.4l1-12.1\"/>",

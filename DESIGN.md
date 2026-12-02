@@ -103,7 +103,7 @@ estado real del dictado (`dictation_state` de `/state`: Escuchando… /
 Transcribiendo… / Listo para escuchar), idioma · motor · modelo, la onda de la
 isla con el nivel real de entrada (`rms`; tonos fríos al escuchar, cálidos al
 transcribir, puntos en silencio), los atajos configurados (`hotkey`,
-`cancel_key`), «Voz detectada» / umbral (`thr`) y «Probar la entrada». Debajo,
+`cancel_key`), «Voz detectada» / umbral (`thr`) y «Probar entrada». Debajo,
 los ajustes en dos columnas (Reconocimiento | Micrófono + Aplicación), que
 pasan a una sola por debajo de 880 px de lienzo y a tres (Reconocimiento |
 Micrófono | Aplicación) desde 1400 px. El estado de la actualización
@@ -113,6 +113,15 @@ al cambiarlos y el panel se cierra con el ✕ de la barra de la ventana (o
 Alt+F4); queda en la bandeja. La barra de la ventana no lleva línea divisoria
 ni el nombre «Dicta»: la marca ya está en el renglón superior, sobre el raíl. El resto sigue este documento: superficies
 sólidas sin bordes, azul de acción, filas con azulejo.
+
+**«Probar entrada»** es un solo botón de 32 px (no una caja ni un aviso) que
+cambia en su sitio: reposo (micro + «Probar entrada») → escuchando (barra de
+2 px al pie con el nivel en vivo; pulsarlo detiene) → resultado sobrio con el
+nivel medido («Entrada correcta · −26 dB», «Nivel bajo · …», «No se detecta
+voz»), que se queda 4,5 s y vuelve solo al reposo con un fundido. Las
+etiquetas comparten celda, así el ancho no salta. Al lado, «Escuchar»
+reproduce lo grabado. Ajustes de un número corto (p. ej. «Espera antes de
+transcribir») van en la misma fila: campo numérico con su unidad y − / +.
 
 **Desviaciones de la propuesta C** (aceptadas a propósito):
 
@@ -138,8 +147,11 @@ sólidas sin bordes, azul de acción, filas con azulejo.
   columna de 64 px del raíl), a 20 px el título de la sección (22 px) y su
   descripción en la misma línea (13 px; si no cabe se corta con «…» y va
   entera en `title`), el hueco de arrastre, el estado de la actualización y,
-  en la ventana de escritorio, los tres botones de ventana (3 × 46 px) pegados
-  al borde derecho y estirados al alto del renglón. Todo centrado en el mismo
+  en la ventana de escritorio, los tres botones de ventana (3 × 40 px, 4 px
+  entre ellos, a 12 px del borde derecho). Su fondo al pasar el ratón mide lo
+  mismo que la píldora de estado («Actualizado · v…»): 32 px de alto y radio
+  `--radius-lg` (10 px), `accent` al 70 %; la ✕ conserva su rojo con esa misma
+  caja. Nunca ocupa el alto entero del renglón. Todo centrado en el mismo
   eje. Cada sección proyecta ahí su cabecera (`PaneHead`, por portal).
 - La barra de `panel/desktop.js` se funde con ese renglón: mismo alto,
   transparente y sin recoger el ratón salvo en los botones. El hueco de la

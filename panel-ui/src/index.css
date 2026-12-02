@@ -321,8 +321,11 @@
    `--app-head-h` de alto, con el fondo del panel y sin línea ni sombra. La
    barra de desktop.js se queda con ese mismo alto, transparente, y deja pasar
    el ratón (`pointer-events: none`) salvo en sus botones:
-   - Los botones (3 × 46 px de ancho) se estiran al alto del renglón en su
-     extremo derecho, sobre el mismo fondo: su centro es el del renglón.
+   - Los botones (3 × 40 px, 4 px entre ellos y 12 px al borde) van en su
+     extremo derecho, centrados en el renglón. Su fondo al pasar el ratón NO
+     ocupa todo el alto: mide lo mismo que la píldora de estado de
+     `TopActions` (32 px de alto, `rounded-lg` = 10 px, `bg-accent/70`). La ✕
+     conserva su rojo de cerrar, con esa misma caja.
    - Su hueco de arrastre (.dtbar-drag) no recoge el ratón: taparía el título
      y el estado. Arrastra el propio renglón (`dragFromHead`), en su parte
      vacía, con la misma llamada al backend.
@@ -332,7 +335,8 @@
    pesar más que sus reglas, que se inyectan después de esta hoja. */
 :root.dt-desktop {
   --dtbar-h: var(--app-head-h);
-  --dtbtns-w: 138px;
+  /* 3 × 40 + 2 × 4 de hueco + 12 al borde. */
+  --dtbtns-w: 140px;
 }
 .dt-desktop .shell {
   padding-top: 0;
@@ -350,8 +354,31 @@
 }
 .dt-desktop .dtbar-btns {
   margin-left: 0;
+  padding-right: 12px;
+  gap: 4px;
+  align-items: center;
   background: transparent;
   pointer-events: auto;
+}
+.dt-desktop .dtbtn {
+  width: 40px;
+  height: 32px;
+  border-radius: var(--radius-lg);
+  color: var(--text-2);
+}
+.dt-desktop .dtbtn:hover {
+  background: color-mix(in oklab, var(--accent) 70%, transparent);
+  color: var(--foreground);
+}
+.dt-desktop .dtbtn:active {
+  background: var(--accent);
+}
+.dt-desktop .dtbtn-close:hover {
+  background: var(--destructive);
+  color: #fff;
+}
+.dt-desktop .dtbtn-close:active {
+  background: color-mix(in oklab, var(--destructive) 82%, #000);
 }
 .dt-desktop [data-head-slot] {
   padding-right: calc(var(--dtbtns-w) + 12px);

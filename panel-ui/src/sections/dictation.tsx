@@ -1,12 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react"
 import { Icon } from "@/components/Icon"
-import { AudioPreview } from "@/components/audio-preview"
-import { SettingsGroup, SettingsRow, PaneHead, ValuePill, Hint, Spinner, Status, type StatusTone } from "@/components/app-ui"
+import { SettingsGroup, SettingsRow, PaneHead, ValuePill, Hint, Spinner } from "@/components/app-ui"
 import { SelectField, type FieldOption } from "@/components/fields"
 import { meterColorVar, meterZone } from "@/lib/meter"
-import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
-import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
 import { fetchState, type AppState, type DictationState } from "@/lib/api"
 import {
@@ -31,6 +28,10 @@ const meterPct = (db: number) =>
     Math.min(100, ((Math.max(DB_FLOOR, Math.min(0, db)) - DB_FLOOR) / -DB_FLOOR) * 100),
   )
 const linOfDb = (db: number) => Math.pow(10, db / 20)
+const fmtDb = (db: number) => {
+  const v = Math.round(db)
+  return `${v < 0 ? "−" : ""}${Math.abs(v)} dB`
+}
 
 /** Historial de amplitudes de la onda (la más nueva en el centro). */
 const WAVE_HISTORY = 8
@@ -216,31 +217,95 @@ function MicMeter({ live }: { live: LiveMic }) {
   )
 }
 
-function WaitSlider() {
-  const { state, t, send } = useLoadedApp()
-  const [wait, setWait] = useState(Number(state.silence_wait) || 1.5)
+const WAIT_MIN = 0.5
+const WAIT_MAX = 10
+const WAIT_STEP = 0.5
+/** Redondea al paso de 0,5 s dentro del rango de siempre (0,5–10 s). */
+const clampWait = (v: number) =>
+  Math.min(WAIT_MAX, Math.max(WAIT_MIN, Math.round(v / WAIT_STEP) * WAIT_STEP))
+const waitText = (v: number, locale: string) =>
+  locale === "en" ? v.toFixed(1) : v.toFixed(1).replace(".", ",")
 
-  useEffect(() => {
-    setWait(Number(state.silence_wait) || 1.5)
-  }, [state.silence_wait])
+/**
+ * «Espera antes de transcribir» en una sola fila: un campo numérico corto con
+ * su unidad y los pasos − / + a los lados (mismo rango y paso que el
+ * deslizador anterior). Se escribe a mano o con ↑ ↓; se guarda al confirmar.
+ */
+function WaitField() {
+  const { state, t, send, patch, locale } = useLoadedApp()
+  const saved = clampWait(Number(state.silence_wait) || 1.5)
+  const [draft, setDraft] = useState<string | null>(null)
+
+  const commit = (v: number) => {
+    const next = clampWait(v)
+    setDraft(null)
+    if (next === saved) return
+    patch({ silence_wait: next })
+    void send("silence_wait", next)
+  }
+  const fromDraft = () => {
+    if (draft === null) return
+    const v = Number(draft.replace(",", "."))
+    if (Number.isFinite(v)) commit(v)
+    else setDraft(null)
+  }
+
+  const stepBtn =
+    "grid size-[26px] place-items-center rounded-[7px] text-text-2 outline-none transition-colors duration-(--t-micro) hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
 
   return (
-    <div className="flex w-[360px] max-w-full items-center gap-3">
-      <Slider
-        value={[wait]}
-        min={0.5}
-        max={10}
-        step={0.5}
-        aria-label={t("ui.waitAria")}
-        onValueChange={([v]) => setWait(v)}
-        onValueCommit={([v]) => void send("silence_wait", v)}
-        className="[&_[data-slot=slider-range]]:bg-primary [&_[data-slot=slider-thumb]]:size-3.5 [&_[data-slot=slider-thumb]]:border-2 [&_[data-slot=slider-track]]:h-[5px] [&_[data-slot=slider-track]]:bg-border"
-      />
-      <ValuePill>{wait.toFixed(1).replace(".", ",")} s</ValuePill>
+    <div className="flex h-8 items-center gap-0.5 rounded-[10px] bg-secondary px-[3px] ring-1 ring-border/80">
+      <button
+        type="button"
+        className={stepBtn}
+        aria-label={t("ui.waitLess")}
+        title={t("ui.waitLess")}
+        disabled={saved <= WAIT_MIN}
+        onClick={() => commit(saved - WAIT_STEP)}
+      >
+        <Icon name="minus" size={13} />
+      </button>
+      <label className="flex h-full cursor-text items-baseline justify-center gap-[3px] px-0.5 font-mono text-fs-secondary leading-none tabular-nums">
+        <input
+          role="spinbutton"
+          inputMode="decimal"
+          aria-label={t("ui.waitAria")}
+          aria-valuemin={WAIT_MIN}
+          aria-valuemax={WAIT_MAX}
+          aria-valuenow={saved}
+          aria-valuetext={`${waitText(saved, locale)} s`}
+          value={draft ?? waitText(saved, locale)}
+          onChange={(e) => setDraft(e.target.value.replace(/[^\d.,]/g, "").slice(0, 4))}
+          onFocus={(e) => e.currentTarget.select()}
+          onBlur={fromDraft}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault()
+              fromDraft()
+            } else if (e.key === "Escape") {
+              setDraft(null)
+            } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+              e.preventDefault()
+              commit(saved + (e.key === "ArrowUp" ? WAIT_STEP : -WAIT_STEP))
+            }
+          }}
+          className="h-full w-[4ch] bg-transparent text-right text-foreground outline-none"
+        />
+        <span aria-hidden className="text-text-2">s</span>
+      </label>
+      <button
+        type="button"
+        className={stepBtn}
+        aria-label={t("ui.waitMore")}
+        title={t("ui.waitMore")}
+        disabled={saved >= WAIT_MAX}
+        onClick={() => commit(saved + WAIT_STEP)}
+      >
+        <Icon name="plus" size={13} />
+      </button>
     </div>
   )
 }
-
 /** Tope del aviso «Aplicando…» si Dicta no contesta. */
 const GPU_MAX_WAIT = 15000
 
@@ -318,107 +383,227 @@ function GpuRow() {
   )
 }
 
+/** Lo que el resultado de la prueba se queda a la vista antes de volver al reposo. */
+const TEST_RESULT_MS = 4500
+/** El nivel de la prueba (0..1) es RMS / 0,08 (`MicTest` de dicta.py). */
+const TEST_FULL_RMS = 0.08
+
+type TestResult = "ok" | "low" | "silent" | "error"
+
 /**
- * «Probar la entrada» en la tarjeta de estado: botón principal con su ayuda;
- * al probar, el resultado ocupa ese mismo hueco (mismos textos de siempre).
+ * «Probar entrada»: un solo botón que cambia de estado en su sitio, sin cajas
+ * ni avisos. Reposo (icono y texto) → escuchando (el propio botón lleva una
+ * barra fina con el nivel en vivo; pulsarlo detiene la prueba) → resultado
+ * sobrio con el nivel medido, que se queda unos segundos y vuelve solo al
+ * reposo. Las etiquetas se apilan en la misma celda, así el botón no cambia de
+ * ancho entre estados. Al lado, «Escuchar» reproduce lo grabado.
  */
 function MicTest() {
   const { state, t, send } = useLoadedApp()
-  const [open, setOpen] = useState(false)
-  const mt = state.mic_test || {}
+  const mt = state.mic_test || ({} as Partial<AppState["mic_test"]>)
   const active = !!mt.active
-  const done = !active && !!mt.done
+  const [pending, setPending] = useState(false)
+  const [showResult, setShowResult] = useState(false)
+  const [playing, setPlaying] = useState(false)
+  const [prevActive, setPrevActive] = useState(active)
+  const audioRef = useRef<HTMLAudioElement | null>(null)
 
-  const start = async () => {
-    setOpen(true)
-    await send("mic.test", active ? "stop" : "start")
+  // Fin de la prueba (activa → no activa): se enseña el resultado. Se deriva
+  // al pintar (patrón de React para «cambió una prop»), sin efecto.
+  if (prevActive !== active) {
+    setPrevActive(active)
+    if (active) setPending(false)
+    else setShowResult(true)
   }
 
-  const close = async () => {
-    if (active) await send("mic.test", "stop")
-    setOpen(false)
-  }
+  // El resultado vuelve solo al reposo (salvo mientras se escucha).
+  useEffect(() => {
+    if (!showResult || playing) return
+    const timer = window.setTimeout(() => setShowResult(false), TEST_RESULT_MS)
+    return () => window.clearTimeout(timer)
+  }, [showResult, playing])
 
-  if (!open) {
-    return (
-      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
-        <Button
-          type="button"
-          className="h-[34px] gap-[7px] rounded-[9px] px-[15px] text-fs-body font-semibold"
-          onClick={() => void start()}
-        >
-          <Icon name="play" size={13} />
-          {t("ui.testRowTitle")}
-        </Button>
-        <span className="text-fs-secondary text-text-2">
-          {t("ui.testRowHint")}
-        </span>
-      </div>
-    )
-  }
+  useEffect(
+    () => () => {
+      audioRef.current?.pause()
+    },
+    [],
+  )
+
+  const listening = active || pending
+  const phase = listening ? "listening" : showResult ? "result" : "idle"
 
   const peak = Number(mt.peak) || 0
-  const message = active
-    ? t("ui.testHint")
-    : mt.silent
-      ? t("ui.testSilent")
+  const peakDb = dbOf(peak * TEST_FULL_RMS)
+  const db = Number.isFinite(peakDb) ? fmtDb(peakDb) : "—"
+  const result: TestResult = mt.error
+    ? "error"
+    : mt.silent || peak <= 0
+      ? "silent"
       : peak < 0.05
-        ? t("ui.testLow")
-        : t("ui.testOk")
-  const tone: StatusTone = active || peak < 0.05 || mt.silent ? "wait" : "ok"
+        ? "low"
+        : "ok"
+  const resultText = {
+    ok: t("ui.testResultOk", { db }),
+    low: t("ui.testResultLow", { db }),
+    silent: t("ui.testResultSilent"),
+    error: t("ui.testResultError"),
+  }[result]
+
+  const amp = active ? ampOf((Number(mt.level) || 0) * TEST_FULL_RMS) : 0
+
+  const toggle = async () => {
+    audioRef.current?.pause()
+    setPlaying(false)
+    setShowResult(false)
+    if (active) {
+      await send("mic.test", "stop")
+      return
+    }
+    setPending(true)
+    const res = await send("mic.test", "start")
+    if (res.ok === false) {
+      setPending(false)
+      setShowResult(true)
+    }
+  }
+
+  const listen = () => {
+    if (playing) {
+      audioRef.current?.pause()
+      setPlaying(false)
+      return
+    }
+    const audio = new Audio(String(mt.wav || "/panel/mictest.wav"))
+    audioRef.current = audio
+    audio.onended = () => setPlaying(false)
+    audio.onerror = () => setPlaying(false)
+    setPlaying(true)
+    void audio.play().catch(() => setPlaying(false))
+  }
+
+  // Etiquetas de cada estado; todas ocupan la misma celda (la más ancha manda).
+  const labels: { key: string; icon: string; text: string; iconClass?: string }[] = [
+    { key: "idle", icon: "mic", text: t("ui.testRowTitle") },
+    { key: "listening", icon: "stop", text: t("ui.testListening"), iconClass: "text-primary" },
+    {
+      key: "result",
+      icon: result === "ok" ? "check" : result === "low" ? "info" : "mic-off",
+      text: resultText,
+      iconClass:
+        result === "ok"
+          ? "text-success"
+          : result === "low"
+            ? "text-warning"
+            : "text-text-2",
+    },
+  ]
+  const sizer = [
+    t("ui.testRowTitle"),
+    t("ui.testListening"),
+    t("ui.testResultOk", { db: "−00 dB" }),
+    t("ui.testResultLow", { db: "−00 dB" }),
+    t("ui.testResultSilent"),
+  ]
+
+  const hint =
+    phase === "idle"
+      ? t("ui.testRowHint")
+      : phase === "listening"
+        ? t("ui.testHint")
+        : ""
 
   return (
-    <div className="flex w-full flex-col gap-3">
-      <div className="flex items-center gap-3">
-        <div className="min-w-0 flex-1">
-          <div className="text-fs-body leading-[18px] font-semibold">
-            {active ? t("ui.testTitle") : t("ui.testDone")}
-          </div>
-          <Status tone={tone} className="text-fs-secondary">
-            {message}
-          </Status>
-        </div>
-        <Button
-          type="button"
-          variant="secondary"
-          size="icon-sm"
-          className="size-8 rounded-lg"
-          aria-label={t(active ? "ui.testStop" : "ui.testAgain")}
-          title={t(active ? "ui.testStop" : "ui.testAgain")}
-          onClick={() => void start()}
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <button
+        type="button"
+        data-phase={phase}
+        onClick={() => void toggle()}
+        aria-label={
+          phase === "listening"
+            ? `${t("ui.testListening")} · ${t("ui.testStop")}`
+            : undefined
+        }
+        title={phase === "listening" ? t("ui.testStop") : undefined}
+        className={cn(
+          "group/test relative inline-grid h-8 items-center overflow-hidden rounded-[10px] bg-card px-3 text-fs-body font-semibold text-foreground shadow-[0_1px_2px_rgba(0,0,0,.05)] ring-1 ring-input outline-none",
+          "transition-[background-color,box-shadow,scale] duration-(--t-fast) ease-(--ease-out) hover:bg-accent/70 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-ring",
+          phase === "listening" && "ring-primary/40 dark:ring-primary/45",
+        )}
+      >
+        {/* Medida: las etiquetas de todos los estados, invisibles, fijan el ancho. */}
+        {sizer.map((text) => (
+          <span
+            key={text}
+            aria-hidden
+            className="invisible col-start-1 row-start-1 flex items-center justify-center gap-[7px] whitespace-nowrap"
+          >
+            <span className="size-[14px]" />
+            {text}
+          </span>
+        ))}
+        {labels
+          .filter((l) => l.key === phase)
+          .map((l) => (
+            <span
+              key={`${l.key}-${l.text}`}
+              className="col-start-1 row-start-1 flex items-center justify-center gap-[7px] whitespace-nowrap animate-in fade-in-0 duration-(--t-base)"
+            >
+              <Icon
+                name={l.icon}
+                size={l.icon === "stop" ? 12 : 14}
+                className={cn("shrink-0", l.icon === "stop" && "mx-px", l.iconClass)}
+              />
+              {l.text}
+            </span>
+          ))}
+        {/* Nivel en vivo: barra fina al pie del botón, sin parpadeos. */}
+        <span
+          aria-hidden
+          className={cn(
+            "pointer-events-none absolute inset-x-3 bottom-[4px] h-[2px] overflow-hidden rounded-full bg-primary/12 transition-opacity duration-(--t-fast)",
+            phase === "listening" ? "opacity-100" : "opacity-0",
+          )}
         >
-          <Icon name={active ? "stop" : "refresh"} size={14} />
-        </Button>
-        <Button
+          <span
+            className="block h-full origin-left rounded-full bg-primary transition-transform duration-(--t-fast) ease-(--ease-out)"
+            style={{ transform: `scaleX(${amp})` }}
+          />
+        </span>
+      </button>
+
+      {phase === "result" && mt.wav ? (
+        <button
           type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="size-8 rounded-lg"
-          aria-label={t("ui.docClose")}
-          title={t("ui.docClose")}
-          onClick={() => void close()}
+          onClick={listen}
+          aria-label={t(playing ? "ui.testListenStop" : "ui.testListen")}
+          title={t(playing ? "ui.testListenStop" : "ui.testListen")}
+          className="inline-flex h-8 items-center gap-1.5 rounded-[10px] px-2.5 text-fs-secondary font-medium text-text-2 outline-none transition-colors duration-(--t-micro) animate-in fade-in-0 hover:bg-accent/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <Icon name="x" size={14} />
-        </Button>
-      </div>
-      {active ? (
-        <div className="flex items-center gap-2 text-fs-micro text-text-2">
-          <Spinner className="size-3 text-primary" />
-          {t("ui.testTitle")}
-        </div>
-      ) : done && mt.wav ? (
-        <AudioPreview
-          name="mictest.wav"
-          src="/panel/mictest.wav"
-          peaks={mt.peaks}
-          duration={mt.duration}
-          noWave
-        />
+          <Icon name={playing ? "pause" : "play"} size={12} />
+          {t("ui.testListen")}
+        </button>
       ) : null}
+
+      {hint ? (
+        <span
+          key={phase}
+          className="text-fs-secondary text-text-2 animate-in fade-in-0 duration-(--t-base)"
+        >
+          {hint}
+        </span>
+      ) : null}
+
+      <span role="status" className="sr-only">
+        {phase === "listening"
+          ? t("ui.testListening")
+          : phase === "result"
+            ? resultText
+            : ""}
+      </span>
     </div>
   )
 }
-
 /** Paradas de la onda de la isla (DESIGN.md · Onda de voz). */
 const WAVE_STOPS: Record<"dark" | "light", Record<"cool" | "warm", string[]>> = {
   dark: {
@@ -506,11 +691,6 @@ function Keycaps({ spec }: { spec: string }) {
       ))}
     </span>
   )
-}
-
-const fmtDb = (db: number) => {
-  const v = Math.round(db)
-  return `${v < 0 ? "−" : ""}${Math.abs(v)} dB`
 }
 
 /**
@@ -693,8 +873,7 @@ export function DictationSection() {
             icon="timer"
             title={t("ui.grpWait")}
             sub={t("ui.waitHint")}
-            below
-            control={<WaitSlider />}
+            control={<WaitField />}
           />
         </SettingsGroup>
 
@@ -728,7 +907,6 @@ export function DictationSection() {
               compact
               icon="sliders"
               title={t("ui.levelTitle")}
-              sub={t("ui.levelHint")}
               below
               control={<MicMeter live={live} />}
             />
