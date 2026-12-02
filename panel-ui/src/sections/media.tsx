@@ -18,8 +18,9 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { SpeakersBlock } from "@/components/meeting-speakers"
-import { fetchDoc, rpcRaw, uploadFiles, type AppState } from "@/lib/api"
-import { baseName, docStem, fmtSize, fmtTime, isDiarizingDoc, stripExt } from "@/lib/format"
+import { useMediaActions } from "@/components/use-media-actions"
+import { fetchDoc, uploadFiles, type AppState } from "@/lib/api"
+import { baseName, docStem, fmtSize, fmtTime, isDiarizingDoc } from "@/lib/format"
 import { deriveMedia, type MediaItem } from "@/lib/media"
 import { useLoadedApp } from "@/lib/store"
 import { cn } from "@/lib/utils"
@@ -43,27 +44,19 @@ function MediaCard({
   focusStem: string
   onFocused: () => void
 }) {
-  const { state, t, send, refresh, patch } = useLoadedApp()
+  const { state, t, send } = useLoadedApp()
   const cardRef = useRef<HTMLDivElement | null>(null)
   const [open, setOpen] = useState(false)
   const [text, setText] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
-  const [armed, setArmed] = useState(false)
-  const [renaming, setRenaming] = useState(false)
-  const [draft, setDraft] = useState("")
-  const [renameErr, setRenameErr] = useState("")
-  const [busy, setBusy] = useState(false)
+  const { armed, arm, renaming, draft, setDraft, renameErr, renameInput, startRename, cancelRename, commitRename, busy, setBusy } = useMediaActions(item)
   const [note, setNote] = useState("")
   const [noteTone, setNoteTone] = useState<StatusTone>("wait")
   const [flash, setFlash] = useState(false)
-  const armTimer = useRef(0)
   const noteTimer = useRef(0)
-  const renameInput = useRef<HTMLInputElement | null>(null)
-  const renameDone = useRef(false)
 
   useEffect(() => {
     return () => {
-      window.clearTimeout(armTimer.current)
       window.clearTimeout(noteTimer.current)
     }
   }, [])
@@ -96,90 +89,11 @@ function MediaCard({
     }
   }, [open, text, failed, item.doc])
 
-  useEffect(() => {
-    if (renaming) {
-      renameDone.current = false
-      window.setTimeout(() => {
-        renameInput.current?.focus()
-        renameInput.current?.select()
-      }, 0)
-    }
-  }, [renaming])
-
   const showNote = (msg: string, tone: StatusTone, hold = 0) => {
     setNote(msg)
     setNoteTone(tone)
     window.clearTimeout(noteTimer.current)
     if (hold) noteTimer.current = window.setTimeout(() => setNote(""), hold)
-  }
-
-  const arm = () => {
-    if (armed) {
-      setArmed(false)
-      window.clearTimeout(armTimer.current)
-      void remove()
-      return
-    }
-    setArmed(true)
-    window.clearTimeout(armTimer.current)
-    armTimer.current = window.setTimeout(() => setArmed(false), 2600)
-  }
-
-  const remove = async () => {
-    if (busy) return
-    setBusy(true)
-    const doc = item.doc
-    const up = item.upName
-    if (doc) {
-      await rpcRaw({ action: "doc.delete", doc })
-      patch({
-        docs: state.docs.filter((d) => baseName(d.name) !== doc),
-      })
-    }
-    if (up) {
-      await send("upload.remove", up)
-      patch({
-        uploads: (state.uploads || []).filter((u) => u.name !== up),
-      })
-    } else {
-      await refresh()
-    }
-    setBusy(false)
-  }
-
-  const commitRename = async () => {
-    if (renameDone.current) return
-    const val = draft.trim()
-    const original = stripExt(baseName(item.docName || item.name))
-    if (!val || val === original) {
-      renameDone.current = true
-      setRenaming(false)
-      return
-    }
-    renameDone.current = true
-    const res = await rpcRaw({
-      action: "doc.rename",
-      doc: baseName(item.docName),
-      name: val,
-    })
-    if (res.ok) {
-      setRenaming(false)
-      setRenameErr("")
-      await refresh()
-    } else {
-      renameDone.current = false
-      setRenameErr(
-        res.error === "exists"
-          ? t("ui.docExists")
-          : res.error === "locked" && typeof res.message === "string" && res.message
-            ? res.message.slice(0, 240)
-            : t("ui.docRenameFail"),
-      )
-      window.setTimeout(() => {
-        renameInput.current?.focus()
-        renameInput.current?.select()
-      }, 0)
-    }
   }
 
   const exportAs = async (kind: "md" | "txt" | "wav") => {
@@ -238,9 +152,7 @@ function MediaCard({
                     void commitRename()
                   } else if (e.key === "Escape") {
                     e.preventDefault()
-                    renameDone.current = true
-                    setRenaming(false)
-                    setRenameErr("")
+                    cancelRename()
                   }
                 }}
                 onBlur={() => void commitRename()}
@@ -292,11 +204,7 @@ function MediaCard({
               className="size-8 rounded-lg"
               aria-label={t("ui.docRename")}
               title={t("ui.docRename")}
-              onClick={() => {
-                setDraft(stripExt(baseName(item.docName || item.name)))
-                setRenameErr("")
-                setRenaming(true)
-              }}
+              onClick={startRename}
             >
               <Icon name="pencil" size={13} />
             </Button>

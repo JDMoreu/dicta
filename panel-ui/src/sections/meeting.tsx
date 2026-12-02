@@ -13,9 +13,12 @@ import { SelectField, type FieldOption } from "@/components/fields"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { SpeakersBlock } from "@/components/meeting-speakers"
+import { useMediaActions } from "@/components/use-media-actions"
+import { Input } from "@/components/ui/input"
 import { fetchDoc, fetchState } from "@/lib/api"
 import { docStem, fmtTime, isDiarizingDoc } from "@/lib/format"
 import { useLoadedApp } from "@/lib/store"
+import { deriveMedia, type MediaItem } from "@/lib/media"
 import { parseTranscript, speakerOrder, tintStyle } from "@/lib/transcript"
 import { cn } from "@/lib/utils"
 
@@ -459,6 +462,16 @@ function SavedMeeting({ onClose }: { onClose: () => void }) {
   const m = state.meeting || {}
   const doc = fileBase(m.doc)
   const wav = fileBase(m.wav)
+  const item: MediaItem = deriveMedia(state).find((entry) => entry.doc === doc) || {
+    kind: "doc", key: `doc:${doc}`, stem: docStem(doc), name: doc,
+    size: 0, duration: 0, play: wav, hasWav: !!wav, doc, docName: doc,
+    upName: "", transcribe: true, state: "listo", progress: 100,
+  }
+  const fileActions = useMediaActions(item, () => {
+    onClose()
+    void send("meeting", "dismiss")
+  })
+  const { renameInput } = fileActions
   const diarizing = isDiarizingDoc(m, doc)
   const [text, setText] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
@@ -540,14 +553,25 @@ function SavedMeeting({ onClose }: { onClose: () => void }) {
             <h2 className="font-display text-[26px] leading-8 font-semibold tracking-[-0.02em]">
               {t("ui.meetSaved")}
             </h2>
-            <p className="truncate text-fs-body text-text-2" title={doc}>
-              {doc}
-            </p>
+            {fileActions.renaming ? (
+              <div className="flex min-w-0 items-center gap-1">
+                <Input ref={renameInput} value={fileActions.draft} onChange={(e) => fileActions.setDraft(e.target.value)} onBlur={() => void fileActions.commitRename()} onKeyDown={(e) => {
+                  if (e.key === "Enter") { e.preventDefault(); void fileActions.commitRename() }
+                  if (e.key === "Escape") { e.preventDefault(); fileActions.cancelRename() }
+                }} className="h-7 min-w-0 max-w-80 text-fs-body" />
+                <span className="text-fs-micro text-text-3">.md</span>
+              </div>
+            ) : <p className="truncate text-fs-body text-text-2" title={doc}>{doc}</p>}
+            {fileActions.renameErr ? <Status tone="err">{fileActions.renameErr}</Status> : null}
           </div>
           <div className="flex shrink-0 items-center gap-0.5">
-            {exportBtn("md", "file-text", t("ui.dlDocMd"))}
-            {exportBtn("txt", "download", t("ui.dlDocTxt"))}
-            {wav ? exportBtn("wav", "file-audio", t("ui.dlAudio")) : null}
+            <Button type="button" variant="ghost" size="icon-sm" className="size-8 rounded-lg text-text-2" aria-label={t("ui.docRename")} title={t("ui.docRename")} onClick={fileActions.startRename}>
+              <Icon name="pencil" size={14} />
+            </Button>
+            <Button type="button" variant={fileActions.armed ? "destructive" : "ghost"} size={fileActions.armed ? "sm" : "icon-sm"} className="h-8 rounded-lg" disabled={fileActions.busy} aria-label={t(fileActions.armed ? "ui.confirmDelete" : "ui.docDelete")} title={t(fileActions.armed ? "ui.confirmDelete" : "ui.docDelete")} onClick={fileActions.arm}>
+              <Icon name="trash" size={14} />{fileActions.armed ? t("ui.confirmDelete") : null}
+            </Button>
+            <span className="sr-only" aria-live="polite">{fileActions.armed ? t("ui.confirmDelete") : ""}</span>
             <Button
               type="button"
               variant="ghost"
@@ -567,7 +591,7 @@ function SavedMeeting({ onClose }: { onClose: () => void }) {
 
         {wav ? (
           <div className="mt-5">
-            <AudioPreview name={wav} src={`/audio?name=${encodeURIComponent(wav)}`} />
+            <AudioPreview name={wav} src={`/audio?name=${encodeURIComponent(wav)}`} className="bg-transparent px-0 py-1 ring-0 [&_button]:size-11 [&_[role=slider]]:h-14" />
           </div>
         ) : null}
 
@@ -597,11 +621,14 @@ function SavedMeeting({ onClose }: { onClose: () => void }) {
             </Status>
           ) : null}
         </div>
+        <div className="mt-3 flex flex-wrap items-center justify-end gap-0.5 border-t border-border/60 pt-2">
+          {exportBtn("md", "file-text", t("ui.dlDocMd"))}
+          {exportBtn("txt", "download", t("ui.dlDocTxt"))}
+          {wav ? exportBtn("wav", "file-audio", t("ui.dlAudio")) : null}
+        </div>
       </section>
 
-      {/* Documento | Hablantes desde 900 px de lienzo: por debajo, la columna de
-          Hablantes se quedaba en ~300 px y el campo de renombrar, apretado. */}
-      <div className="mt-4 grid items-start gap-4 @min-[900px]:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] @min-[900px]:items-stretch">
+      <div className="mt-4 grid items-start gap-4 @min-[700px]:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] @min-[700px]:items-stretch">
         <SettingsGroup
           title={t("ui.docTranscript")}
           action={
@@ -647,13 +674,13 @@ function SavedMeeting({ onClose }: { onClose: () => void }) {
               role="region"
               tabIndex={0}
               aria-label={t("ui.docTranscript")}
-              className="max-h-[560px] min-h-[260px] overflow-auto overscroll-contain px-4 pb-2.5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset @max-[900px]:max-h-[360px] @max-[900px]:min-h-0"
+              className="max-h-[560px] min-h-[260px] overflow-auto overscroll-contain px-4 pb-2.5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset @max-[700px]:max-h-[360px] @max-[700px]:min-h-0"
             >
               {lines.map((l, i) =>
                 l.kind === "turn" ? (
                   <p
                     key={i}
-                    className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 gap-y-1 border-border/60 py-[11px] text-fs-body leading-5 [&+p]:border-t"
+                    className="grid gap-y-1 border-border/60 py-[11px] text-fs-body leading-5 [&+p]:border-t"
                   >
                     <span
                       className="inline-flex h-[22px] items-center justify-self-start rounded-full px-[9px] text-fs-secondary font-semibold"
@@ -661,7 +688,7 @@ function SavedMeeting({ onClose }: { onClose: () => void }) {
                     >
                       {l.who}
                     </span>
-                    <span className="self-center text-fs-micro text-text-3 tabular-nums">
+                    <span className="text-fs-micro text-text-3 tabular-nums">
                       {l.ts}
                     </span>
                     {/* Ancho de lectura: en pantallas anchas la línea no pasa de ~90 caracteres. */}
