@@ -6671,17 +6671,27 @@ _prototipos_ventana = False
 def _round_window_corners(hwnd, log_ok=True):
     """Esquinas redondeadas de Windows 11 en la ventana del panel.
 
-    `DWMWA_WINDOW_CORNER_PREFERENCE` (33) = `DWMWCP_ROUND` (2). Se puede hacer
-    porque la ventana es de ESTE proceso (pywebview); con la de Chrome fallaba
-    con E_HANDLE. Se añade `DWMWA_BORDER_COLOR` (34) = `DWMWA_COLOR_NONE`
-    (0xFFFFFFFE) para quitar el filo de 1 px y que la forma la delimite solo el
-    redondeo. Se reaplica el marco con SWP_FRAMECHANGED para que DWM lo
-    recalcule. Devuelve True si DWM aceptó la preferencia.
+    `DWMWA_WINDOW_CORNER_PREFERENCE` (33) = `DWMWCP_ROUNDSMALL` (3). Se puede
+    hacer porque la ventana es de ESTE proceso (pywebview); con la de Chrome
+    fallaba con E_HANDLE. Se añade `DWMWA_BORDER_COLOR` (34) =
+    `DWMWA_COLOR_NONE` (0xFFFFFFFE) para quitar el filo de 1 px y que la forma
+    la delimite solo el redondeo. Se reaplica el marco con SWP_FRAMECHANGED
+    para que DWM lo recalcule. Devuelve True si DWM aceptó la preferencia.
+
+    ROUNDSMALL y no ROUND, MEDIDO (réplica de esta ventana sin marco sobre un
+    fondo blanco): en Windows 11 el redondeo de DWM trae SIEMPRE la sombra del
+    sistema pegada (sin la preferencia la ventana no tiene sombra, pero tampoco
+    esquinas; `DWMWA_NCRENDERING_POLICY` no la separa). Con ROUND es la sombra
+    de ventana normal: oscurece hasta un 44 % justo debajo y se extiende ~40 px
+    (el halo negro que se veía alrededor del panel). Con ROUNDSMALL es la de
+    menú: ≤10 % bajo el borde inferior, ≤3 % en los lados y desaparece a los
+    ~12 px. El radio pasa de 8 a 4 px; el marco de la página (.dtframe) lo
+    sigue en panel-ui/src/index.css.
     """
     if not hwnd:
         return False
     try:
-        pref = ctypes.c_int(2)                      # DWMWCP_ROUND
+        pref = ctypes.c_int(3)                      # DWMWCP_ROUNDSMALL
         hr = ctypes.windll.dwmapi.DwmSetWindowAttribute(
             wintypes.HWND(hwnd), 33, ctypes.byref(pref), ctypes.sizeof(pref))
         borde = wintypes.DWORD(0xFFFFFFFE)          # DWMWA_COLOR_NONE

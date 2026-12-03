@@ -324,6 +324,13 @@
 .dt-desktop .shell {
   padding-top: 0;
 }
+/* El filo de la ventana (.dtframe de desktop.js) sigue el radio de la
+   ventana nativa: dicta.py la redondea con DWMWCP_ROUNDSMALL (4 px), no con
+   ROUND (8 px), porque el redondeo grande de Windows 11 trae una sombra de
+   ~40 px que se veía como un halo negro. Maximizada, `.dt-max` lo deja a 0. */
+.dt-desktop:not(.dt-max) .dtframe {
+  border-radius: 4px;
+}
 .dt-desktop .dtbar {
   background: transparent;
   box-shadow: none;
