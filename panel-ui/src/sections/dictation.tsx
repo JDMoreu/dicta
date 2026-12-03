@@ -485,7 +485,7 @@ function MicTest() {
         : ""
 
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+    <div className="flex min-w-0 items-center gap-3">
       <button
         type="button"
         data-phase={phase}
@@ -497,9 +497,9 @@ function MicTest() {
         }
         title={phase === "listening" ? t("ui.testStop") : undefined}
         className={cn(
-          "group/test relative inline-grid h-8 items-center overflow-hidden rounded-lg bg-card px-3 text-fs-body font-semibold text-foreground shadow-[0_1px_2px_rgba(0,0,0,.05)] ring-1 ring-input outline-none",
+          "group/test relative inline-grid h-8 shrink-0 items-center overflow-hidden rounded-lg bg-card px-3 text-fs-body font-semibold text-foreground shadow-lift outline-none",
           "transition-[background-color,box-shadow,scale] duration-(--t-fast) ease-(--ease-out) hover:bg-accent/70 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-ring",
-          phase === "listening" && "ring-primary/40 dark:ring-primary/45",
+          phase === "listening" && "ring-1 ring-primary/40 dark:ring-primary/45",
         )}
       >
         {/* Medida: las etiquetas de todos los estados, invisibles, fijan el ancho. */}
@@ -549,7 +549,7 @@ function MicTest() {
           onClick={listen}
           aria-label={t(playing ? "ui.testListenStop" : "ui.testListen")}
           title={t(playing ? "ui.testListenStop" : "ui.testListen")}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-fs-secondary font-medium text-text-2 outline-none transition-colors duration-(--t-micro) animate-in fade-in-0 hover:bg-accent/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-fs-secondary font-medium text-text-2 outline-none transition-colors duration-(--t-micro) animate-in fade-in-0 hover:bg-accent/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Icon name={playing ? "pause" : "play"} size={12} />
           {t("ui.testListen")}
@@ -559,7 +559,8 @@ function MicTest() {
       {hint ? (
         <span
           key={phase}
-          className="text-fs-secondary text-text-2 animate-in fade-in-0 duration-(--t-base)"
+          title={hint}
+          className="min-w-0 truncate text-fs-secondary leading-4 text-text-2 animate-in fade-in-0 duration-(--t-base)"
         >
           {hint}
         </span>
@@ -575,67 +576,36 @@ function MicTest() {
     </div>
   )
 }
-/** Paradas de la onda de la isla (DESIGN.md · Onda de voz). */
-const WAVE_STOPS: Record<"dark" | "light", Record<"cool" | "warm", string[]>> = {
-  dark: {
-    cool: ["#3DD9C4", "#5B9DFF", "#9B7BFF"],
-    warm: ["#FFC24A", "#FF7A6B", "#FF5FA2"],
-  },
-  light: {
-    cool: ["#0C917E", "#1F7FE0", "#6D46D6"],
-    warm: ["#C2760A", "#D6402F", "#C41E7A"],
-  },
-}
-
-function mixHex(a: string, b: string, k: number) {
-  const pa = [1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16))
-  const pb = [1, 3, 5].map((i) => parseInt(b.slice(i, i + 2), 16))
-  return (
-    "#" +
-    pa
-      .map((v, i) =>
-        Math.round(v + (pb[i] - v) * k)
-          .toString(16)
-          .padStart(2, "0"),
-      )
-      .join("")
-  )
-}
-
-function stopColor(stops: string[], k: number) {
-  return k < 0.5
-    ? mixHex(stops[0], stops[1], k * 2)
-    : mixHex(stops[1], stops[2], (k - 0.5) * 2)
-}
-
-const WAVE_BARS = 16
 /** Perfil de las cápsulas (orgánico, no simétrico), multiplicado por el nivel. */
 const WAVE_SHAPE = [0.28, 0.42, 0.62, 0.8, 0.55, 0.92, 1, 0.74, 0.86, 0.6, 0.95, 0.7, 0.48, 0.66, 0.38, 0.24]
+const WAVE_BARS = WAVE_SHAPE.length
+/** Tono atenuado bajo el umbral: el mismo de la barra de «Entrada y umbral». */
+const WAVE_DIM = "color-mix(in srgb, var(--primary) 38%, transparent)"
 
 /**
- * Onda grande de la tarjeta: las cápsulas de la isla con sus colores. Cada
- * barra toma una de las últimas lecturas del nivel real de entrada (la más
- * reciente en el centro) por su perfil; en silencio quedan puntos. Decorativa.
+ * Onda grande de la tarjeta, con el lenguaje de «Entrada y umbral»: un solo
+ * tono de acento, atenuado mientras la lectura no pasa el umbral y lleno
+ * cuando lo pasa. Cada cápsula toma una de las últimas lecturas del nivel real
+ * de entrada (la más reciente en el centro) por su perfil; en silencio quedan
+ * puntos. Ocupa el alto que le da su franja. Decorativa.
  */
-function BigWave({ history, warm }: { history: number[]; warm: boolean }) {
-  const { state } = useLoadedApp()
-  const stops = WAVE_STOPS[state.theme === "dark" ? "dark" : "light"][warm ? "warm" : "cool"]
+function BigWave({ history, thrAmp }: { history: number[]; thrAmp: number }) {
   return (
     <div
       aria-hidden
-      className="flex h-(--wh) items-center gap-(--wg) [--wg:8px] [--wh:132px] [--ww:11px] @max-[760px]:[--wg:5px] @max-[760px]:[--wh:92px] @max-[760px]:[--ww:7px] @min-[1400px]:[--wg:10px] @min-[1400px]:[--wh:156px] @min-[1400px]:[--ww:13px]"
+      className="flex min-h-0 flex-1 items-center justify-between [--ww:9px] @max-[760px]:[--ww:6px] @min-[1400px]:[--ww:11px]"
     >
       {WAVE_SHAPE.map((shape, i) => {
         const age = Math.floor(Math.abs(i - (WAVE_BARS - 1) / 2))
         const amp = history[Math.min(age, history.length - 1)] || 0
         const style: CSSProperties = {
           height: `max(var(--ww), ${Math.round(amp * shape * 1000) / 10}%)`,
-          backgroundColor: stopColor(stops, i / (WAVE_BARS - 1)),
+          backgroundColor: amp > 0 && amp >= thrAmp ? "var(--primary)" : WAVE_DIM,
         }
         return (
           <span
             key={i}
-            className="w-(--ww) rounded-full transition-[height] duration-(--t-fast) ease-(--ease-out)"
+            className="w-(--ww) rounded-full transition-[height,background-color] duration-(--t-fast) ease-(--ease-out)"
             style={style}
           />
         )
@@ -651,11 +621,11 @@ function Keycaps({ spec }: { spec: string }) {
     return <span className="text-fs-secondary text-text-3">{t("ui.hkNone")}</span>
   }
   return (
-    <span className="flex items-center gap-[5px]">
+    <span className="flex items-center gap-1">
       {keys.map((k, i) => (
-        <span key={`${k}-${i}`} className="flex items-center gap-[5px]">
-          {i ? <span aria-hidden className="text-fs-secondary text-text-3">+</span> : null}
-          <Kbd className="h-[30px] min-w-[34px] rounded-lg bg-card px-[9px] font-sans text-fs-body font-semibold text-foreground shadow-[inset_0_0_0_1px_var(--input),inset_0_-2px_0_var(--input)]">
+        <span key={`${k}-${i}`} className="flex items-center gap-1">
+          {i ? <span aria-hidden className="text-fs-micro text-text-3">+</span> : null}
+          <Kbd className="h-7 min-w-8 rounded-md bg-surface-2 px-2 font-sans text-fs-body font-semibold text-foreground shadow-lift">
             {hotkeyPretty(k, locale)}
           </Kbd>
         </span>
@@ -665,9 +635,14 @@ function Keycaps({ spec }: { spec: string }) {
 }
 
 /**
- * Tarjeta de estado (propuesta C): lo primero que se ve. Estado real del
- * dictado, idioma · motor · modelo, la onda con el nivel real de entrada, los
- * atajos configurados, voz detectada / umbral y «Probar la entrada».
+ * Tarjeta de estado (propuesta C): lo primero que se ve. Una sola retícula de
+ * dos columnas. Arriba a la izquierda, idioma · motor · modelo en una línea
+ * discreta; debajo, el estado real del dictado y los atajos configurados. A la
+ * derecha, la franja de la onda (alto del título más los atajos, así su borde
+ * de arriba y su base coinciden con los de la izquierda) con la línea de
+ * estado al pie: voz detectada / sin voz y el umbral, en el mismo estilo.
+ * Al pie de la tarjeta, en otro tono y sin filete, «Probar entrada» y su
+ * ayuda en una sola fila.
  */
 function StatusCard({ live }: { live: LiveMic }) {
   const { state, t, locale } = useLoadedApp()
@@ -696,56 +671,83 @@ function StatusCard({ live }: { live: LiveMic }) {
   const voice = live.has ? live.voice : !!state.voice
   const h = state.hotkeys || {}
 
+  const shortcuts = [
+    { spec: h.dictation ?? state.hotkey, title: "ui.dictateKey", hint: "ui.dictateHint" },
+    { spec: h.cancel ?? state.cancel_key, title: "ui.cancelKey", hint: "ui.cancelHint" },
+  ]
+
   return (
     <section
       aria-label={t("dict.cardAria")}
-      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-7 rounded-[20px] bg-card px-[34px] pt-[30px] pb-7 shadow-lift @max-[760px]:gap-[18px] @max-[760px]:px-6 @max-[760px]:pt-6 @max-[760px]:pb-[22px] @max-[560px]:grid-cols-1"
+      className="overflow-hidden rounded-2xl bg-card shadow-lift"
     >
-      <div className="min-w-0">
-        <p className="truncate text-fs-body leading-[17px] font-semibold text-text-2" title={context}>
+      <div className="grid grid-cols-[minmax(0,1fr)_var(--strip-w)] grid-rows-[auto_1fr] gap-x-8 px-8 pt-7 pb-7 [--strip-w:300px] @max-[760px]:gap-x-6 @max-[760px]:px-6 @max-[760px]:pt-6 @max-[760px]:pb-6 @max-[760px]:[--strip-w:240px] @max-[560px]:grid-cols-1 @max-[560px]:grid-rows-none @min-[1400px]:[--strip-w:360px]">
+        <p
+          className="col-start-1 truncate text-fs-secondary leading-4 font-medium text-text-3"
+          title={context}
+        >
           {context}
         </p>
-        <div role="status" aria-live="polite">
-          <h2 className="mt-2.5 font-display text-[40px] leading-[46px] font-semibold tracking-[-0.028em] @max-[760px]:text-[32px] @max-[760px]:leading-[38px]">
-            {title}
-          </h2>
-        </div>
-        <dl className="mt-5 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3.5 gap-y-2.5">
-          <dt>
-            <Keycaps spec={String(h.dictation ?? state.hotkey ?? "")} />
-          </dt>
-          <dd className="min-w-0">
-            <span className="block text-fs-row leading-[18px] font-semibold">{t("ui.dictateKey")}</span>
-            <span className="block text-fs-secondary leading-[17px] text-text-2">{t("ui.dictateHint")}</span>
-          </dd>
-          <dt>
-            <Keycaps spec={String(h.cancel ?? state.cancel_key ?? "")} />
-          </dt>
-          <dd className="min-w-0">
-            <span className="block text-fs-row leading-[18px] font-semibold">{t("ui.cancelKey")}</span>
-            <span className="block text-fs-secondary leading-[17px] text-text-2">{t("ui.cancelHint")}</span>
-          </dd>
-        </dl>
-      </div>
 
-      <div className="flex flex-col items-center gap-4 pr-1.5 @max-[560px]:pr-0">
-        <BigWave history={live.history} warm={dictation === "transcribing"} />
-        <div className="flex items-center gap-2.5 @max-[760px]:flex-col @max-[760px]:gap-1.5">
-          <span
-            className={cn(
-              "inline-flex h-[26px] items-center rounded-full px-3 text-fs-secondary font-semibold",
-              voice ? "bg-success/12 text-success" : "bg-secondary text-text-2",
-            )}
+        <div data-hero-left className="col-start-1 row-start-2 min-w-0 @max-[560px]:row-start-auto">
+          <div role="status" aria-live="polite">
+            <h2 className="mt-2 font-display text-[40px] leading-[46px] font-semibold tracking-[-0.028em] @max-[760px]:text-[32px] @max-[760px]:leading-[38px]">
+              {title}
+            </h2>
+          </div>
+          <dl className="mt-5 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-3">
+            {shortcuts.map((s) => (
+              <div key={s.title} className="contents">
+                <dt>
+                  <Keycaps spec={String(s.spec ?? "")} />
+                </dt>
+                <dd className="min-w-0">
+                  <span className="block truncate text-fs-body leading-[18px] font-semibold">
+                    {t(s.title)}
+                  </span>
+                  <span className="block truncate text-fs-secondary leading-4 text-text-2">
+                    {t(s.hint)}
+                  </span>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+
+        {/* Franja de la onda: misma fila que el título y los atajos, estirada a
+            su alto (borde de arriba con el título, base con el último atajo). */}
+        <div
+          data-wave-strip
+          className="col-start-2 row-start-2 mt-2 flex min-h-[120px] flex-col gap-2 rounded-xl bg-surface-2 px-4 pt-3 pb-3 @max-[560px]:col-start-1 @max-[560px]:row-start-auto @max-[560px]:mt-6 @max-[560px]:h-36"
+        >
+          <BigWave history={live.history} thrAmp={ampOf(thrLin)} />
+          <div
+            data-hero-status
+            className="flex items-center justify-between gap-3 text-fs-secondary leading-4 whitespace-nowrap text-text-2 tabular-nums"
           >
-            {t(voice ? "ui.micVoice" : "ui.micNoVoice")}
-          </span>
-          <span className="text-fs-secondary whitespace-nowrap text-text-2 tabular-nums">
-            {t("ui.micMeterThr")} {Number.isFinite(thrDb) ? fmtDb(thrDb) : "—"}
-          </span>
+            <span className="inline-flex min-w-0 items-center gap-1.5">
+              <span
+                aria-hidden
+                className={cn(
+                  "size-1.5 shrink-0 rounded-full transition-colors duration-(--t-fast)",
+                  voice ? "bg-success" : "bg-text-3/60",
+                )}
+              />
+              <span className={cn("truncate", voice && "font-medium text-foreground")}>
+                {t(voice ? "ui.micVoice" : "ui.micNoVoice")}
+              </span>
+            </span>
+            <span>
+              {t("ui.micMeterThr")}{" "}
+              <span className="font-medium text-foreground">
+                {Number.isFinite(thrDb) ? fmtDb(thrDb) : "—"}
+              </span>
+            </span>
+          </div>
         </div>
       </div>
 
-      <div className="col-span-full mt-0.5 pt-5 shadow-[inset_0_1px_0_var(--border)]">
+      <div className="bg-surface-2/70 px-8 py-3 @max-[760px]:px-6 dark:bg-surface-2/50">
         <MicTest />
       </div>
     </section>

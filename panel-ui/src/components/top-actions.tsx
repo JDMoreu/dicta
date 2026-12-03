@@ -135,17 +135,6 @@ export function TopActions() {
     await send("update")
   }
 
-  const tone =
-    status?.tone === "run"
-      ? "text-primary"
-      : status?.tone === "err"
-        ? "text-destructive"
-        : status?.tone === "new"
-          ? "text-primary"
-          : status?.tone === "pend"
-            ? "text-warning"
-            : "text-text-2"
-
   return (
     <div className="flex shrink-0 items-center gap-1.5">
       {offline ? (
@@ -158,17 +147,20 @@ export function TopActions() {
         </span>
       ) : status ? (
         <>
+          {/* Píldora fija en acento suave (no solo al pasar el ratón): invita
+              a comprobar o instalar la actualización. El tono del estado va
+              en el punto; al pasar el ratón el fondo se marca un poco más. */}
           <button
             type="button"
+            data-update-pill
             onClick={openStatus}
             disabled={downloading || searching}
             className={cn(
-              "group flex h-8 items-center gap-1.5 rounded-full px-2.5 text-fs-secondary font-medium whitespace-nowrap outline-none transition-colors",
-              "focus-visible:ring-2 focus-visible:ring-ring",
+              "group flex h-8 items-center gap-1.5 rounded-full bg-accent-soft px-3 text-fs-secondary font-medium whitespace-nowrap text-accent-soft-foreground outline-none transition-colors duration-(--t-micro)",
+              "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
               downloading || searching
                 ? "cursor-default"
-                : "hover:bg-accent/70",
-              tone,
+                : "cursor-pointer hover:bg-[color-mix(in_oklab,var(--accent-soft),var(--primary)_10%)] active:bg-[color-mix(in_oklab,var(--accent-soft),var(--primary)_16%)]",
             )}
             title={t("ui.updSearchAria")}
           >
