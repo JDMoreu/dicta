@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react"
 import { Icon } from "@/components/Icon"
-import { SettingsGroup, SettingsRow, PaneHead, ValuePill, Hint, Spinner } from "@/components/app-ui"
+import { SettingsGroup, SettingsRow, PaneHead, Hint, Spinner } from "@/components/app-ui"
 import { SelectField, type FieldOption } from "@/components/fields"
-import { meterColorVar, meterZone } from "@/lib/meter"
 import { Kbd } from "@/components/ui/kbd"
 import { Switch } from "@/components/ui/switch"
 import { fetchState, type AppState, type DictationState } from "@/lib/api"
@@ -20,7 +19,6 @@ import { useLoadedApp } from "@/lib/store"
 import { cn } from "@/lib/utils"
 
 const DB_FLOOR = -80
-const SEGMENTS = 40
 const dbOf = (v: number) => (v > 0 ? 20 * Math.log10(v) : -Infinity)
 const meterPct = (db: number) =>
   Math.max(
@@ -99,7 +97,17 @@ function useLiveMic(initial: AppState): LiveMic {
   return mic
 }
 
-function MicMeter({ live }: { live: LiveMic }) {
+/** Marcas de la escala bajo la barra, en dB (el 0 lleva la unidad). */
+const SCALE = [-80, -60, -40, -20, 0]
+
+/**
+ * «Entrada y umbral»: la fila de Ajustes con el umbral en la cabecera y,
+ * debajo, la barra de nivel de −80 a 0 dB. El nivel se pinta en el acento:
+ * atenuado hasta el umbral (lo que se ignora) y lleno por encima (voz). El
+ * umbral es una línea vertical con su pulgar que se arrastra (o se mueve con
+ * las flechas; Mayús = 5 dB).
+ */
+function MicLevelRow({ live }: { live: LiveMic }) {
   const { state, t, send } = useLoadedApp()
   const [dragDb, setDragDb] = useState<number | null>(null)
   const dragRef = useRef<number | null>(null)
@@ -110,7 +118,7 @@ function MicMeter({ live }: { live: LiveMic }) {
     live.has && live.thr > 0 ? live.thr : (Number(state.voice_threshold) || 0) / sens
   const thrDb = dragDb ?? dbOf(thrLin)
   const levelDb = dbOf(live.has ? live.rms : state.rms)
-  const lit = Math.round((meterPct(levelDb) / 100) * SEGMENTS)
+  const levelPct = meterPct(levelDb)
   const thrPct = meterPct(thrDb)
   const value = Number.isFinite(thrDb) ? Math.round(thrDb) : null
 
@@ -135,8 +143,21 @@ function MicMeter({ live }: { live: LiveMic }) {
   }
 
   return (
-    <div className="flex w-[360px] max-w-full items-start gap-2.5">
-      <div className="min-w-0 flex-1">
+    <SettingsRow
+      compact
+      icon="sliders"
+      title={t("ui.levelTitle")}
+      className="flex-wrap"
+      control={
+        <span className="text-fs-body leading-[18px] text-text-2 tabular-nums">
+          {t("ui.micMeterThr")}{" "}
+          <span className="font-semibold text-foreground">
+            {value === null ? "—" : fmtDb(value)}
+          </span>
+        </span>
+      }
+    >
+      <div className="basis-full pb-1 pl-11">
         <div
           ref={boxRef}
           role="slider"
@@ -145,11 +166,9 @@ function MicMeter({ live }: { live: LiveMic }) {
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(thrPct)}
-          aria-valuetext={
-            value === null ? "—" : `${value} ${t("ui.micMeterDb")}`
-          }
+          aria-valuetext={value === null ? "—" : `${value} ${t("ui.micMeterDb")}`}
           title={t("ui.micMeterDrag")}
-          className="relative h-[22px] cursor-pointer touch-none rounded-[6px] bg-secondary/60 px-1 ring-1 ring-border/50 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="group relative flex h-6 cursor-pointer touch-none items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
           onPointerDown={(e) => {
             e.currentTarget.setPointerCapture(e.pointerId)
             updateFromX(e.clientX)
@@ -173,47 +192,30 @@ function MicMeter({ live }: { live: LiveMic }) {
             commit()
           }}
         >
-          <div className="flex h-full items-center gap-[2px]">
-            {Array.from({ length: SEGMENTS }, (_, i) => {
-              const zone = meterZone(((i + 0.5) / SEGMENTS) * 100)
-              const on = i < lit
-              return (
-                <span
-                  key={i}
-                  className={cn(
-                    "h-[14px] min-w-0 flex-1 rounded-[1.5px] transition-[background-color,opacity] duration-(--t-micro)",
-                    on ? "" : "bg-border/70",
-                  )}
-                  style={
-                    on ? { backgroundColor: meterColorVar(zone) } : undefined
-                  }
-                />
-              )
-            })}
-          </div>
+          <span className="relative block h-1.5 w-full overflow-hidden rounded-full bg-surface-3">
+            {/* Nivel: un solo tono, atenuado bajo el umbral y lleno encima. */}
+            <span
+              aria-hidden
+              className="absolute inset-0 transition-[clip-path] duration-(--t-micro) ease-out"
+              style={{
+                background: `linear-gradient(to right, color-mix(in srgb, var(--primary) 38%, transparent) 0 ${thrPct}%, var(--primary) ${thrPct}% 100%)`,
+                clipPath: `inset(0 ${100 - levelPct}% 0 0)`,
+              }}
+            />
+          </span>
           <span
             aria-hidden
-            className="pointer-events-none absolute top-1/2 z-10 -translate-x-1/2 -translate-y-1/2"
-            style={{ left: `calc(${thrPct}% + 4px)` }}
-          >
-            <span className="block h-[26px] w-[7px] rounded-full border-2 border-card bg-foreground shadow-[0_1px_3px_rgba(0,0,0,.35)]" />
-          </span>
+            className="pointer-events-none absolute top-1/2 h-5 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground ring-2 ring-card transition-transform duration-(--t-micro) group-active:scale-y-110"
+            style={{ left: `${thrPct}%` }}
+          />
         </div>
-        <div className="mt-1 flex justify-between px-0.5 font-mono text-fs-micro text-text-3">
-          <span>-80</span>
-          <span>-60</span>
-          <span>-40</span>
-          <span>-20</span>
-          <span>0 dB</span>
+        <div className="mt-1.5 flex justify-between text-fs-micro leading-4 text-text-3 tabular-nums">
+          {SCALE.map((db) => (
+            <span key={db}>{db === 0 ? "0 dB" : `−${Math.abs(db)}`}</span>
+          ))}
         </div>
       </div>
-      <ValuePill
-        tone={live.voice ? "ok" : "neutral"}
-        className="-mt-[3px] self-start"
-      >
-        {value === null ? "—" : `${value} dB`}
-      </ValuePill>
-    </div>
+    </SettingsRow>
   )
 }
 
@@ -903,13 +905,7 @@ export function DictationSection() {
                 />
               }
             />
-            <SettingsRow
-              compact
-              icon="sliders"
-              title={t("ui.levelTitle")}
-              below
-              control={<MicMeter live={live} />}
-            />
+            <MicLevelRow live={live} />
           </SettingsGroup>
 
           <SettingsGroup stacked title={t("ui.grpApp")}>

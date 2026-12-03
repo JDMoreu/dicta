@@ -26,6 +26,26 @@ export function parseTranscript(md: string): TranscriptLine[] {
   return out
 }
 
+/**
+ * Turno de la transcripción EN VIVO (`meeting.transcript` de /state): dicta.py
+ * la manda en texto plano, párrafos separados por una línea en blanco y cada
+ * uno «Nombre [hh:mm:ss]: texto» (sin negrita). El párrafo en curso puede
+ * llegar sin nombre («[hh:mm:ss]: texto») o sin cabecera.
+ */
+const LIVE_TURN = /^(?:(.+?)\s+)?\[(\d{1,2}:\d{2}(?::\d{2})?)\]:\s?([\s\S]*)$/
+
+export function parseLiveTranscript(txt: string): TranscriptLine[] {
+  const out: TranscriptLine[] = []
+  for (const raw of txt.split(/\n\s*\n/)) {
+    const para = raw.trim()
+    if (!para) continue
+    const m = LIVE_TURN.exec(para)
+    if (m) out.push({ kind: "turn", who: (m[1] || "").trim(), ts: m[2], text: m[3] })
+    else out.push({ kind: "note", text: para })
+  }
+  return out
+}
+
 /** Etiqueta fija del micro en dicta.py (ME_LABEL). */
 export const ME_LABEL = "Yo"
 
@@ -39,7 +59,7 @@ export const SPEAKER_TINTS = 5
 export function speakerOrder(lines: TranscriptLine[]): string[] {
   const seen: string[] = []
   for (const l of lines) {
-    if (l.kind === "turn" && !seen.includes(l.who)) seen.push(l.who)
+    if (l.kind === "turn" && l.who && !seen.includes(l.who)) seen.push(l.who)
   }
   const me = seen.indexOf(ME_LABEL)
   if (me > 0) {

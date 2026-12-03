@@ -31,16 +31,6 @@
   --warning: #b25000;
   --rec: #d70015;
 
-  /* Rampa del vúmetro: verde → verde amarillento → amarillo → naranja →
-     naranja rojizo → rojo fuerte. Se usa en «Entrada y umbral» y en la
-     grabación de reunión, para que el mismo nivel se lea igual en toda la app. */
-  --meter-1: #2f9e44;
-  --meter-2: #8bb800;
-  --meter-3: #d9a400;
-  --meter-4: #e2760a;
-  --meter-5: #d94a24;
-  --meter-6: #c1121f;
-
   /* Tintes por hablante de la propuesta C (Reunión): un color discreto por
      hablante, «Yo» siempre el primero. Texto sobre su fondo ≥ 4,5:1. */
   --spk-1-bg: #e8f1fe;
@@ -128,13 +118,6 @@
   --success-foreground: #0b1f10;
   --warning: #ff9f0a;
   --rec: #ff453a;
-
-  --meter-1: #30d158;
-  --meter-2: #a8e020;
-  --meter-3: #ffd60a;
-  --meter-4: #ff9f0a;
-  --meter-5: #ff6b2c;
-  --meter-6: #ff3b30;
 
   --spk-1-bg: #16294a;
   --spk-1-tx: #a9cbff;

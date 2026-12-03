@@ -19,7 +19,12 @@ import { fetchDoc, fetchState } from "@/lib/api"
 import { docStem, fmtTime, isDiarizingDoc } from "@/lib/format"
 import { useLoadedApp } from "@/lib/store"
 import { deriveMedia, type MediaItem } from "@/lib/media"
-import { parseTranscript, speakerOrder, tintStyle } from "@/lib/transcript"
+import {
+  parseLiveTranscript,
+  parseTranscript,
+  speakerOrder,
+  tintStyle,
+} from "@/lib/transcript"
 import { cn } from "@/lib/utils"
 
 const fileBase = (p?: string | null) =>
@@ -169,6 +174,88 @@ function IdleCard() {
   )
 }
 
+/** Punto de estado de la grabación: rojo que late al grabar, ámbar en pausa. */
+function RecDot({ paused, className }: { paused?: boolean; className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "size-2 shrink-0 rounded-full",
+        paused ? "bg-warning" : "animate-pulse bg-destructive",
+        className,
+      )}
+    />
+  )
+}
+
+/**
+ * Transcripción en vivo: un párrafo por turno con la etiqueta del hablante
+ * (su tinte, el mismo que en la reunión guardada), la marca de tiempo discreta
+ * y el texto a 14/20 px en el color principal. Se pega abajo al llegar texto.
+ */
+function LiveTranscript({ text, paused }: { text: string; paused: boolean }) {
+  const { t } = useLoadedApp()
+  const ref = useRef<HTMLDivElement | null>(null)
+  const lines = useMemo(() => parseLiveTranscript(text), [text])
+  const order = useMemo(() => speakerOrder(lines), [lines])
+
+  useEffect(() => {
+    const el = ref.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [text])
+
+  return (
+    <div
+      ref={ref}
+      data-live-tr
+      role="log"
+      aria-live="polite"
+      aria-label={t("ui.meetLiveTr")}
+      tabIndex={0}
+      className="h-[240px] max-h-[52vh] min-h-[120px] resize-none overflow-y-auto overscroll-contain rounded-lg bg-secondary/50 px-4 ring-1 ring-border/60 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {lines.length ? (
+        lines.map((l, i) =>
+          l.kind === "turn" ? (
+            <p
+              key={i}
+              className="grid gap-y-1 border-border/60 py-3 [&+p]:border-t"
+            >
+              <span className="flex items-center gap-2">
+                {l.who ? (
+                  <span
+                    className="inline-flex h-[22px] items-center rounded-full px-[9px] text-fs-secondary font-semibold"
+                    style={tintStyle(order.indexOf(l.who))}
+                  >
+                    {l.who}
+                  </span>
+                ) : null}
+                <span className="text-fs-micro text-text-3 tabular-nums">{l.ts}</span>
+              </span>
+              <span data-tr-text className="max-w-[90ch] text-fs-row leading-5 text-foreground">
+                {l.text}
+              </span>
+            </p>
+          ) : (
+            <p
+              key={i}
+              data-tr-text
+              className="max-w-[90ch] border-border/60 py-3 text-fs-row leading-5 whitespace-pre-wrap text-foreground [&+p]:border-t"
+            >
+              {l.text}
+            </p>
+          ),
+        )
+      ) : (
+        <div className="flex h-full items-center justify-center gap-2 text-fs-body text-text-2">
+          <RecDot paused={paused} />
+          {paused ? t("ui.meetStatePaused") : t("ui.meetWaitVoice")}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function LiveCard() {
   const { state, t, send, setSection } = useLoadedApp()
   const m = state.meeting || {}
@@ -208,57 +295,55 @@ function LiveCard() {
     await act("cancel")
   }
 
-  // Transcripción completa: se pega abajo cuando llega texto nuevo.
-  const trRef = useRef<HTMLDivElement | null>(null)
   const transcript = String((m as { transcript?: string }).transcript || m.last || "")
-  useEffect(() => {
-    const el = trRef.current
-    if (el) el.scrollTop = el.scrollHeight
-  }, [transcript])
-
   const err = String(m.status || "").startsWith("error")
+  const paused = !!m.paused
 
   return (
-    <section className="overflow-hidden rounded-[14px] bg-card shadow-lift">
-      <div className="flex items-center gap-3 px-4 pt-3.5 pb-3">
-        <span
-          aria-hidden
-          className={cn(
-            "size-2.5 shrink-0 rounded-full",
-            m.paused ? "bg-warning" : "animate-pulse bg-destructive",
-          )}
-        />
+    <section
+      data-live-card
+      aria-label={paused ? t("ui.meetStatePaused") : t("ui.meetStateRec")}
+      className="overflow-hidden rounded-[14px] bg-card shadow-lift"
+    >
+      {/* Estado a la izquierda (qué pasa y cuánto lleva), acciones a la derecha. */}
+      <div data-live-pad className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 pt-4 pb-4">
         <div className="min-w-0 flex-1">
-          <div className="text-fs-body leading-[18px] font-semibold">
-            {m.paused ? t("ui.meetStatePaused") : t("ui.meetStateRec")}
-          </div>
-          <div className="mt-0.5 flex items-center gap-1.5 text-fs-secondary leading-4 text-muted-foreground">
-            <span className="font-mono text-fs-secondary tabular-nums text-text-2">
+          <div className="flex items-center gap-2">
+            <RecDot paused={paused} />
+            <span
+              className={cn(
+                "text-fs-row leading-5 font-semibold",
+                paused ? "text-warning" : "text-destructive",
+              )}
+            >
+              {paused ? t("ui.meetStatePaused") : t("ui.meetStateRec")}
+            </span>
+            <span className="text-fs-row leading-5 font-semibold text-foreground tabular-nums">
               {fmtTime(Number(m.seconds) || 0)}
             </span>
-            <span aria-hidden className="text-text-3">·</span>
-            <span className="truncate">{t("ui.meetLiveNote")}</span>
           </div>
+          <p className="mt-0.5 truncate pl-4 text-fs-secondary leading-4 text-text-2">
+            {t("ui.meetRecNote")}
+          </p>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-2">
           <Button
             type="button"
             variant="secondary"
             size="icon-sm"
-            className="size-8 rounded-lg"
-            aria-label={t(m.paused ? "ui.resume" : "ui.pause")}
-            title={t(m.paused ? "ui.resume" : "ui.pause")}
+            className="rounded-lg"
+            aria-label={t(paused ? "ui.resume" : "ui.pause")}
+            title={t(paused ? "ui.resume" : "ui.pause")}
             disabled={!!busy}
-            onClick={() => void act(m.paused ? "resume" : "pause")}
+            onClick={() => void act(paused ? "resume" : "pause")}
           >
-            <Icon name={m.paused ? "play" : "pause"} size={14} />
+            <Icon name={paused ? "play" : "pause"} size={14} />
           </Button>
           <Button
             type="button"
             variant="default"
-            size="icon-sm"
-            className="size-8 rounded-lg"
-            aria-label={t("ui.meetSave")}
+            size="sm"
+            className="rounded-lg px-3 text-fs-body"
             title={t("ui.meetSave")}
             disabled={!!busy}
             onClick={() => void stop()}
@@ -268,21 +353,19 @@ function LiveCard() {
             ) : (
               <Icon name="stop" size={13} />
             )}
+            {t("ui.meetSave")}
           </Button>
           <Button
             type="button"
             variant={cancelArmed ? "destructive" : "secondary"}
             size={cancelArmed ? "sm" : "icon-sm"}
-            className={cn(
-              "h-8 rounded-lg",
-              cancelArmed ? "gap-1.5 px-2 text-fs-micro" : "w-8 px-0",
-            )}
+            className={cn("rounded-lg", cancelArmed && "text-fs-body")}
             aria-label={t(cancelArmed ? "ui.confirmCancel" : "ui.meetCancel")}
             title={t(cancelArmed ? "ui.confirmCancel" : "ui.meetCancel")}
             disabled={!!busy}
             onClick={() => void cancel()}
           >
-            <Icon name="x" size={13} />
+            <Icon name="x" size={14} />
             {cancelArmed ? t("ui.confirmCancel") : null}
           </Button>
           <span className="sr-only" aria-live="polite">
@@ -291,12 +374,16 @@ function LiveCard() {
         </div>
       </div>
 
-      <div className="flex items-center gap-4 px-4 pb-3">
+      {/* Un medidor por línea; las columnas (etiqueta, barra, dB) son comunes. */}
+      <div
+        data-live-pad
+        className="grid grid-cols-[88px_minmax(0,1fr)_48px] items-center gap-x-3 gap-y-2.5 border-t border-border/60 px-5 py-3.5"
+      >
         <LevelBar
           label={t("ui.lvSys")}
           icon="monitor"
           active={!!m.active}
-          paused={!!m.paused}
+          paused={paused}
           level={m.level_sys ?? m.level}
           db={m.db_sys}
         />
@@ -305,30 +392,18 @@ function LiveCard() {
             label={t("ui.lvMic")}
             icon="mic"
             active={!!m.active}
-            paused={!!m.paused}
+            paused={paused}
             level={m.level_mic}
             db={m.db_mic}
           />
         ) : null}
       </div>
 
-      <div className="px-4 pb-3">
-        <div className="mb-1.5 text-fs-micro font-medium tracking-[0.04em] text-text-3 uppercase">
+      <div data-live-pad className="px-5 pt-1 pb-5">
+        <div className="mb-2 text-fs-micro leading-4 font-medium tracking-[0.04em] text-text-2 uppercase">
           {t("ui.meetLiveTr")}
         </div>
-        <div
-          ref={trRef}
-          className="h-[190px] max-h-[52vh] min-h-[96px] resize-y overflow-y-auto overscroll-contain rounded-lg bg-secondary/50 px-3 py-2 ring-1 ring-border/60"
-        >
-          <p
-            className={cn(
-              "whitespace-pre-wrap text-fs-body leading-relaxed",
-              m.paused || !transcript ? "text-text-3" : "text-foreground",
-            )}
-          >
-            {transcript || t("ui.meetEmptyTr")}
-          </p>
-        </div>
+        <LiveTranscript text={transcript} paused={paused} />
         {err ? (
           <Status tone="err" className="mt-2 block">
             {t("ui.meetError")} {m.status}

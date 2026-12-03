@@ -1,5 +1,4 @@
 import { Icon } from "@/components/Icon"
-import { meterColorVar, meterZone } from "@/lib/meter"
 import { cn } from "@/lib/utils"
 
 /**
@@ -9,14 +8,19 @@ import { cn } from "@/lib/utils"
  */
 const DB_FLOOR = -80
 const DB_CEIL = 0
-const SEGMENTS = 32
+const SEGMENTS = 48
+
+/** «−18 dB» con el signo menos tipográfico, como el resto de cifras en dB. */
+const dbLabel = (db: number) => {
+  const v = Math.round(Math.min(DB_CEIL, db))
+  return `${v < 0 ? "−" : ""}${Math.abs(v)} dB`
+}
 
 /**
- * Nivel de una fuente de audio, compacto: icono + nombre + rayas.
- *
- * Mismo lenguaje que el medidor de «Entrada y umbral» de Ajustes (rayas con
- * rampa de color), pero más bajo y más fino. Se coloca en una sola fila junto
- * al otro canal, por eso no lleva la cifra de dB al lado: queda en el `title`.
+ * Nivel de una fuente de audio en una línea: etiqueta, rayas de un solo tono
+ * (el acento de la app) y la cifra en dB. Las tres piezas son hijas directas
+ * de la rejilla del padre (`display: contents`), así varias filas comparten
+ * columnas y las barras y las cifras quedan alineadas.
  */
 export function LevelBar({
   label,
@@ -25,7 +29,6 @@ export function LevelBar({
   db,
   active,
   paused,
-  className,
 }: {
   label: string
   icon: string
@@ -33,7 +36,6 @@ export function LevelBar({
   db?: number
   active: boolean
   paused?: boolean
-  className?: string
 }) {
   const dbNum = Number(db)
   const hasDb = Number.isFinite(dbNum)
@@ -49,46 +51,41 @@ export function LevelBar({
         // baja pero visible, y la voz sube el resto del recorrido.
         0.65,
       ) * 100
-  const shown = active && !paused ? pct : 0
-  // Señal mínima visible: si hay algo de audio se encienden dos rayas aunque el
-  // nivel caiga por debajo del suelo, para que se vea que la entrada está viva.
-  const audible = active && !paused && hasDb && dbNum > -88
+  const live = active && !paused
+  const shown = live ? pct : 0
+  // Señal mínima visible: si hay algo de audio se encienden unas rayas aunque
+  // el nivel caiga por debajo del suelo, para que se vea que la entrada está viva.
+  const audible = live && hasDb && dbNum > -88
   const lit = Math.max(Math.round((shown / 100) * SEGMENTS), audible ? 3 : 0)
-  const dbText = hasDb ? `${Math.round(Math.min(DB_CEIL, dbNum))} dB` : "—"
+  const dbText = hasDb && live ? dbLabel(dbNum) : "—"
 
   return (
-    <div className={cn("flex min-w-0 flex-1 items-center gap-2", className)}>
-      <span className="grid size-[18px] shrink-0 place-items-center rounded-[5px] bg-secondary text-text-3 ring-1 ring-border/50">
-        <Icon name={icon} size={10} />
-      </span>
-      <span className="w-[64px] shrink-0 truncate text-fs-secondary font-medium text-text-2">
-        {label}
+    <div data-meter-row className="contents">
+      <span className="flex min-w-0 items-center gap-1.5 text-fs-secondary leading-4 font-medium text-text-2">
+        <Icon name={icon} size={13} className="shrink-0 text-text-3" />
+        <span className="truncate">{label}</span>
       </span>
       <span
-        title={`${label}: ${dbText}`}
-        className="flex h-[16px] min-w-0 flex-1 items-center gap-[2px] overflow-hidden rounded-[5px] bg-secondary/60 px-1.5 ring-1 ring-border/50 ring-inset"
+        className="flex h-2.5 min-w-0 items-center gap-[2px]"
         role="meter"
         aria-label={label}
         aria-valuemin={DB_FLOOR}
         aria-valuemax={DB_CEIL}
-        aria-valuenow={hasDb ? Math.round(dbNum) : DB_FLOOR}
+        aria-valuenow={hasDb ? Math.round(Math.max(DB_FLOOR, Math.min(DB_CEIL, dbNum))) : DB_FLOOR}
         aria-valuetext={dbText}
       >
-        {Array.from({ length: SEGMENTS }, (_, i) => {
-          const zone = meterZone(((i + 0.5) / SEGMENTS) * 100)
-          const on = i < lit
-          return (
-            <span
-              key={i}
-              className={cn(
-                "h-[10px] min-w-0 flex-1 rounded-[2px] transition-[background-color,opacity] duration-(--t-micro)",
-                on ? "" : "bg-border/70",
-                paused && "opacity-40",
-              )}
-              style={on ? { backgroundColor: meterColorVar(zone) } : undefined}
-            />
-          )
-        })}
+        {Array.from({ length: SEGMENTS }, (_, i) => (
+          <span
+            key={i}
+            className={cn(
+              "h-full min-w-0 flex-1 rounded-[2px] transition-colors duration-(--t-micro)",
+              i < lit ? "bg-primary" : "bg-surface-3",
+            )}
+          />
+        ))}
+      </span>
+      <span className="text-right text-fs-secondary leading-4 text-text-2 tabular-nums">
+        {dbText}
       </span>
     </div>
   )
