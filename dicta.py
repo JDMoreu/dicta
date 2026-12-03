@@ -6668,30 +6668,49 @@ def _preparar_prototipos_ventana():
 _prototipos_ventana = False
 
 
-def _round_window_corners(hwnd, log_ok=True):
-    """Esquinas redondeadas de Windows 11 en la ventana del panel.
+def _round_window_corners(hwnd, log_ok=True, theme=None):
+    """Esquinas y sombra de ventana normal de Windows 11 en el panel.
 
-    `DWMWA_WINDOW_CORNER_PREFERENCE` (33) = `DWMWCP_ROUNDSMALL` (3). Se puede
-    hacer porque la ventana es de ESTE proceso (pywebview); con la de Chrome
-    fallaba con E_HANDLE. Se añade `DWMWA_BORDER_COLOR` (34) =
-    `DWMWA_COLOR_NONE` (0xFFFFFFFE) para quitar el filo de 1 px y que la forma
-    la delimite solo el redondeo. Se reaplica el marco con SWP_FRAMECHANGED
-    para que DWM lo recalcule. Devuelve True si DWM aceptó la preferencia.
+    `DWMWA_WINDOW_CORNER_PREFERENCE` (33) = `DWMWCP_ROUND` (2): el radio de
+    8 px de cualquier ventana de Windows 11 (y DWM lo quita solo al
+    maximizar). Se puede hacer porque la ventana es de ESTE proceso
+    (pywebview); con la de Chrome fallaba con E_HANDLE. `DWMWA_BORDER_COLOR`
+    (34) = `DWMWA_COLOR_NONE` (0xFFFFFFFE) quita el filo de 1 px de DWM: el
+    filo lo pinta la página (.dtframe, 8 px en panel-ui/src/index.css). Se
+    reaplica el marco con SWP_FRAMECHANGED para que DWM lo recalcule. Devuelve
+    True si DWM aceptó la preferencia.
 
-    ROUNDSMALL y no ROUND, MEDIDO (réplica de esta ventana sin marco sobre un
-    fondo blanco): en Windows 11 el redondeo de DWM trae SIEMPRE la sombra del
-    sistema pegada (sin la preferencia la ventana no tiene sombra, pero tampoco
-    esquinas; `DWMWA_NCRENDERING_POLICY` no la separa). Con ROUND es la sombra
-    de ventana normal: oscurece hasta un 44 % justo debajo y se extiende ~40 px
-    (el halo negro que se veía alrededor del panel). Con ROUNDSMALL es la de
-    menú: ≤10 % bajo el borde inferior, ≤3 % en los lados y desaparece a los
-    ~12 px. El radio pasa de 8 a 4 px; el marco de la página (.dtframe) lo
-    sigue en panel-ui/src/index.css.
+    La sombra que trae ROUND es la de ventana del sistema, MEDIDA en una réplica
+    de esta ventana (sin marco, shadow=False) sobre fondo blanco, Windows en
+    modo oscuro: 43,5 % de oscuridad bajo el borde y ~70 px de alcance abajo,
+    25 %/33 px a los lados, 15 %/13 px arriba. Es EXACTAMENTE la de una ventana
+    normal con marco INACTIVA en las mismas condiciones; una ventana normal
+    ACTIVA la lleva más fuerte (59 %/74 px). No hay sombra «extra»: no se suman
+    `CS_DROPSHADOW` (la clase es 0x8, sin él) ni el marco de pywebview
+    (`shadow=False` no extiende el marco).
+
+    Lo que la hacía oscura: pywebview (winforms.py, `update_title_bar_theme`)
+    pone `DWMWA_USE_IMMERSIVE_DARK_MODE` (20) = 1 si WINDOWS está en modo
+    oscuro, aunque el panel de Dicta esté en tema claro. Las ventanas en modo
+    oscuro llevan la sombra oscura (59 % activa / 43,5 % inactiva, medido); una
+    en modo claro, la suave (30 % / 22 %, medido con una ventana Win32 clara).
+    Por eso aquí el atributo 20 sigue el tema DEL PANEL (`theme` o
+    `app.theme`), como haría una aplicación normal en ese tema. La ventana no
+    tiene barra de título nativa, así que el atributo no cambia nada visible
+    salvo la sombra. Esto último (que el atributo 20 sea lo que cambia la
+    sombra) NO está verificado aislado: ver el informe K2.
     """
     if not hwnd:
         return False
     try:
-        pref = ctypes.c_int(3)                      # DWMWCP_ROUNDSMALL
+        t = theme or app.theme
+    except Exception:
+        t = theme
+    try:
+        oscuro = ctypes.c_int(1 if str(t or "").lower() == "dark" else 0)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(  # DWMWA_USE_IMMERSIVE_DARK_MODE
+            wintypes.HWND(hwnd), 20, ctypes.byref(oscuro), ctypes.sizeof(oscuro))
+        pref = ctypes.c_int(2)                      # DWMWCP_ROUND (8 px)
         hr = ctypes.windll.dwmapi.DwmSetWindowAttribute(
             wintypes.HWND(hwnd), 33, ctypes.byref(pref), ctypes.sizeof(pref))
         borde = wintypes.DWORD(0xFFFFFFFE)          # DWMWA_COLOR_NONE
@@ -8398,6 +8417,9 @@ class Overlay:
             hwnd = getattr(self.panel, "hwnd", 0)
             if hwnd:
                 _wm_set_icon(hwnd, app.theme)
+                # La sombra de DWM sigue el tema del panel (modo claro/oscuro
+                # de la ventana): ver _round_window_corners.
+                _round_window_corners(hwnd, log_ok=False, theme=app.theme)
         except Exception:
             pass
         try:
