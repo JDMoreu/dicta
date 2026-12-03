@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Icon } from "@/components/Icon"
 import { AudioPreview } from "@/components/audio-preview"
-import { LevelBar } from "@/components/level-bar"
+import { DbScale, LevelBar } from "@/components/level-bar"
 import {
   PaneHead,
   SettingsGroup,
@@ -374,10 +374,13 @@ function LiveCard() {
         </div>
       </div>
 
-      {/* Un medidor por línea; las columnas (etiqueta, barra, dB) son comunes. */}
+      {/* Un medidor por línea con la pista de «Entrada y umbral»; las columnas
+          (etiqueta, pista, dB) son comunes y la escala en dB va una vez debajo.
+          Sin marcador de umbral: la grabación de reunión no usa el umbral del
+          dictado (todo lo que entra se graba). */}
       <div
         data-live-pad
-        className="grid grid-cols-[88px_minmax(0,1fr)_48px] items-center gap-x-3 gap-y-2.5 border-t border-border/60 px-5 py-3.5"
+        className="grid grid-cols-[88px_minmax(0,1fr)_48px] items-center gap-x-3 gap-y-1 border-t border-border/60 px-5 pt-2.5 pb-3"
       >
         <LevelBar
           label={t("ui.lvSys")}
@@ -397,6 +400,7 @@ function LiveCard() {
             db={m.db_mic}
           />
         ) : null}
+        <DbScale className="col-start-2 mt-0.5" />
       </div>
 
       <div data-live-pad className="px-5 pt-1 pb-5">

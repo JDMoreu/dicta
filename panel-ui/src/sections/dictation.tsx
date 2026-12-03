@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react"
 import { Icon } from "@/components/Icon"
 import { SettingsGroup, SettingsRow, PaneHead, Hint, Spinner } from "@/components/app-ui"
 import { SelectField, type FieldOption } from "@/components/fields"
+import { DbScale, LevelTrack } from "@/components/level-bar"
 import { Kbd } from "@/components/ui/kbd"
 import { Switch } from "@/components/ui/switch"
 import { fetchState, type AppState, type DictationState } from "@/lib/api"
@@ -15,21 +16,10 @@ import {
   hotkeyPretty,
   modelOptions,
 } from "@/lib/format"
+import { DB_FLOOR, dbOf, fmtDb, linOfDb, meterPct } from "@/lib/meter"
 import { useLoadedApp } from "@/lib/store"
 import { cn } from "@/lib/utils"
 
-const DB_FLOOR = -80
-const dbOf = (v: number) => (v > 0 ? 20 * Math.log10(v) : -Infinity)
-const meterPct = (db: number) =>
-  Math.max(
-    0,
-    Math.min(100, ((Math.max(DB_FLOOR, Math.min(0, db)) - DB_FLOOR) / -DB_FLOOR) * 100),
-  )
-const linOfDb = (db: number) => Math.pow(10, db / 20)
-const fmtDb = (db: number) => {
-  const v = Math.round(db)
-  return `${v < 0 ? "−" : ""}${Math.abs(v)} dB`
-}
 
 /** Historial de amplitudes de la onda (la más nueva en el centro). */
 const WAVE_HISTORY = 8
@@ -96,9 +86,6 @@ function useLiveMic(initial: AppState): LiveMic {
   }, [])
   return mic
 }
-
-/** Marcas de la escala bajo la barra, en dB (el 0 lleva la unidad). */
-const SCALE = [-80, -60, -40, -20, 0]
 
 /**
  * «Entrada y umbral»: la fila de Ajustes con el umbral en la cabecera y,
@@ -168,7 +155,7 @@ function MicLevelRow({ live }: { live: LiveMic }) {
           aria-valuenow={Math.round(thrPct)}
           aria-valuetext={value === null ? "—" : `${value} ${t("ui.micMeterDb")}`}
           title={t("ui.micMeterDrag")}
-          className="group relative flex h-6 cursor-pointer touch-none items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+          className="group relative cursor-pointer touch-none rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
           onPointerDown={(e) => {
             e.currentTarget.setPointerCapture(e.pointerId)
             updateFromX(e.clientX)
@@ -192,28 +179,10 @@ function MicLevelRow({ live }: { live: LiveMic }) {
             commit()
           }}
         >
-          <span className="relative block h-1.5 w-full overflow-hidden rounded-full bg-surface-3">
-            {/* Nivel: un solo tono, atenuado bajo el umbral y lleno encima. */}
-            <span
-              aria-hidden
-              className="absolute inset-0 transition-[clip-path] duration-(--t-micro) ease-out"
-              style={{
-                background: `linear-gradient(to right, color-mix(in srgb, var(--primary) 38%, transparent) 0 ${thrPct}%, var(--primary) ${thrPct}% 100%)`,
-                clipPath: `inset(0 ${100 - levelPct}% 0 0)`,
-              }}
-            />
-          </span>
-          <span
-            aria-hidden
-            className="pointer-events-none absolute top-1/2 h-5 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground ring-2 ring-card transition-transform duration-(--t-micro) group-active:scale-y-110"
-            style={{ left: `${thrPct}%` }}
-          />
+          {/* Nivel: un solo tono, atenuado bajo el umbral y lleno encima. */}
+          <LevelTrack levelPct={levelPct} thrPct={thrPct} />
         </div>
-        <div className="mt-1.5 flex justify-between text-fs-micro leading-4 text-text-3 tabular-nums">
-          {SCALE.map((db) => (
-            <span key={db}>{db === 0 ? "0 dB" : `−${Math.abs(db)}`}</span>
-          ))}
-        </div>
+        <DbScale className="mt-1.5" />
       </div>
     </SettingsRow>
   )

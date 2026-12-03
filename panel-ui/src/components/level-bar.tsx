@@ -1,26 +1,70 @@
 import { Icon } from "@/components/Icon"
+import { DB_CEIL, DB_FLOOR, DB_SCALE, fmtDb, meterPct } from "@/lib/meter"
 import { cn } from "@/lib/utils"
 
 /**
- * Suelo del medidor: -80 dBFS, el rango completo que muestra un vúmetro de voz.
- * Con este suelo el ruido de fondo de una sala enciende varias rayas (se ve que
- * la entrada está viva) y al hablar sube el resto del recorrido.
+ * Pista de nivel de la app (el estilo de «Entrada y umbral»): una línea fina
+ * redondeada con el nivel en el acento, de un solo tono. Con `thrPct` el nivel
+ * se atenúa hasta el umbral (lo que se ignora) y va lleno por encima, y se
+ * pinta el marcador del umbral (una línea vertical clara con su pulgar).
+ * Solo dibuja: quien la usa pone la interacción (el umbral de Dictado).
  */
-const DB_FLOOR = -80
-const DB_CEIL = 0
-const SEGMENTS = 48
+export function LevelTrack({
+  levelPct,
+  thrPct,
+  className,
+}: {
+  levelPct: number
+  thrPct?: number
+  className?: string
+}) {
+  const fill =
+    thrPct === undefined
+      ? "var(--primary)"
+      : `linear-gradient(to right, color-mix(in srgb, var(--primary) 38%, transparent) 0 ${thrPct}%, var(--primary) ${thrPct}% 100%)`
+  return (
+    <span aria-hidden className={cn("relative flex h-6 w-full items-center", className)}>
+      <span className="relative block h-1.5 w-full overflow-hidden rounded-full bg-surface-3">
+        <span
+          className="absolute inset-0 transition-[clip-path] duration-(--t-micro) ease-out"
+          style={{
+            background: fill,
+            clipPath: `inset(0 ${100 - Math.max(0, Math.min(100, levelPct))}% 0 0)`,
+          }}
+        />
+      </span>
+      {thrPct !== undefined ? (
+        <span
+          className="pointer-events-none absolute top-1/2 h-5 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground ring-2 ring-card transition-transform duration-(--t-micro) group-active:scale-y-110"
+          style={{ left: `${thrPct}%` }}
+        />
+      ) : null}
+    </span>
+  )
+}
 
-/** «−18 dB» con el signo menos tipográfico, como el resto de cifras en dB. */
-const dbLabel = (db: number) => {
-  const v = Math.round(Math.min(DB_CEIL, db))
-  return `${v < 0 ? "−" : ""}${Math.abs(v)} dB`
+/** Marcas de la escala bajo una pista: −80 … 0 dB (el 0 lleva la unidad). */
+export function DbScale({ className }: { className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "flex justify-between text-fs-micro leading-4 text-text-3 tabular-nums",
+        className,
+      )}
+    >
+      {DB_SCALE.map((db) => (
+        <span key={db}>{db === 0 ? "0 dB" : `−${Math.abs(db)}`}</span>
+      ))}
+    </span>
+  )
 }
 
 /**
- * Nivel de una fuente de audio en una línea: etiqueta, rayas de un solo tono
- * (el acento de la app) y la cifra en dB. Las tres piezas son hijas directas
- * de la rejilla del padre (`display: contents`), así varias filas comparten
- * columnas y las barras y las cifras quedan alineadas.
+ * Nivel de una fuente de audio en una línea: etiqueta, la pista de nivel (la
+ * misma de «Entrada y umbral») y la cifra en dB. Las tres piezas son hijas
+ * directas de la rejilla del padre (`display: contents`), así varias filas
+ * comparten columnas y las pistas y las cifras quedan alineadas.
  */
 export function LevelBar({
   label,
@@ -40,24 +84,13 @@ export function LevelBar({
   const dbNum = Number(db)
   const hasDb = Number.isFinite(dbNum)
   const rawLvl = Number(level)
-  const pct = !hasDb
-    ? Math.max(0, Math.min(1, Number.isFinite(rawLvl) ? rawLvl : 0)) * 100
-    : Math.pow(
-        Math.max(
-          0,
-          Math.min(1, (dbNum - DB_FLOOR) / (DB_CEIL - DB_FLOOR)),
-        ),
-        // Curva suave: el ruido de fondo (-60..-75 dB) se queda en la parte
-        // baja pero visible, y la voz sube el resto del recorrido.
-        0.65,
-      ) * 100
   const live = active && !paused
-  const shown = live ? pct : 0
-  // Señal mínima visible: si hay algo de audio se encienden unas rayas aunque
-  // el nivel caiga por debajo del suelo, para que se vea que la entrada está viva.
-  const audible = live && hasDb && dbNum > -88
-  const lit = Math.max(Math.round((shown / 100) * SEGMENTS), audible ? 3 : 0)
-  const dbText = hasDb && live ? dbLabel(dbNum) : "—"
+  // Misma escala lineal en dB que la barra de Dictado; sin dB (Dicta antiguo),
+  // el nivel 0..1 tal cual.
+  const pct = hasDb
+    ? meterPct(dbNum)
+    : Math.max(0, Math.min(1, Number.isFinite(rawLvl) ? rawLvl : 0)) * 100
+  const dbText = hasDb && live ? fmtDb(Math.min(DB_CEIL, dbNum)) : "—"
 
   return (
     <div data-meter-row className="contents">
@@ -66,23 +99,15 @@ export function LevelBar({
         <span className="truncate">{label}</span>
       </span>
       <span
-        className="flex h-2.5 min-w-0 items-center gap-[2px]"
         role="meter"
         aria-label={label}
         aria-valuemin={DB_FLOOR}
         aria-valuemax={DB_CEIL}
         aria-valuenow={hasDb ? Math.round(Math.max(DB_FLOOR, Math.min(DB_CEIL, dbNum))) : DB_FLOOR}
         aria-valuetext={dbText}
+        className={cn("min-w-0", paused && "opacity-50")}
       >
-        {Array.from({ length: SEGMENTS }, (_, i) => (
-          <span
-            key={i}
-            className={cn(
-              "h-full min-w-0 flex-1 rounded-[2px] transition-colors duration-(--t-micro)",
-              i < lit ? "bg-primary" : "bg-surface-3",
-            )}
-          />
-        ))}
+        <LevelTrack levelPct={live ? pct : 0} />
       </span>
       <span className="text-right text-fs-secondary leading-4 text-text-2 tabular-nums">
         {dbText}
