@@ -171,7 +171,7 @@ function MediaCard({
                 }}
                 onBlur={() => void commitRename()}
                 spellCheck={false}
-                className="h-6 min-w-0 rounded-md border-0 bg-secondary px-1.5 py-0 text-fs-body font-medium shadow-none ring-1 ring-border focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-6 min-w-0 rounded-lg border-0 bg-secondary px-1.5 py-0 text-fs-body font-medium shadow-none ring-1 ring-border focus-visible:ring-2 focus-visible:ring-ring"
               />
               <span className="shrink-0 text-fs-micro text-text-3">.md</span>
             </div>
@@ -193,7 +193,7 @@ function MediaCard({
 
         <div className="flex shrink-0 items-center gap-1">
           {item.play ? (
-            <Button type="button" variant="secondary" size="icon-sm" className="size-8 rounded-lg"
+            <Button type="button" variant="secondary" size="icon-sm" className="size-8"
               disabled={!item.doc || retranscribing} aria-label={t("ui.retranscribe")}
               title={t("ui.retranscribe")} onClick={() => void retranscribe()}>
               {retranscribing ? <Spinner className="size-3.5" /> : <Icon name="refresh" size={14} />}
@@ -204,7 +204,7 @@ function MediaCard({
               type="button"
               variant="secondary"
               size="icon-sm"
-              className="size-8 rounded-lg"
+              className="size-8"
               aria-expanded={open}
               aria-label={t("ui.transcriptToggle")}
               title={t("ui.transcriptToggle")}
@@ -222,7 +222,7 @@ function MediaCard({
               type="button"
               variant="secondary"
               size="icon-sm"
-              className="size-8 rounded-lg"
+              className="size-8"
               aria-label={t("ui.docRename")}
               title={t("ui.docRename")}
               onClick={startRename}
@@ -235,8 +235,8 @@ function MediaCard({
             variant={armed ? "destructive" : "secondary"}
             size="sm"
             className={cn(
-              "h-8 rounded-lg",
-              armed ? "gap-1.5 px-2 text-fs-micro text-white" : "w-8 px-0",
+              "h-8",
+              armed ? "gap-1.5 px-2 text-fs-micro text-white" : "w-8 rounded-full px-0",
             )}
             disabled={busy || retranscribing || (!item.doc && !item.upName)}
             aria-label={t(armed ? "ui.confirmDelete" : "ui.docDelete")}
@@ -509,7 +509,7 @@ export function MediaSection() {
         >
           {uploadNote}
         </Status>
-        <span className="grid size-7 shrink-0 place-items-center rounded-md bg-secondary text-text-2 ring-1 ring-border/60 transition-colors group-hover:text-foreground">
+        <span className="grid size-7 shrink-0 place-items-center rounded-full bg-secondary text-text-2 ring-1 ring-border/60 transition-colors group-hover:text-foreground">
           <Icon name="plus" size={14} />
         </span>
       </button>

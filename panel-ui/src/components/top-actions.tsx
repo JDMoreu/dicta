@@ -58,12 +58,12 @@ function UpdDialogs({
           ) : null}
         </AlertDialogHeader>
         <AlertDialogFooter className="mt-4 flex-row justify-end gap-2">
-          <AlertDialogCancel variant="secondary" className="h-9 rounded-[9px] px-3.5 text-fs-body shadow-lift">
+          <AlertDialogCancel variant="secondary" className="h-9 px-3.5 text-fs-body shadow-lift">
             {t("ui.cancel")}
           </AlertDialogCancel>
           <AlertDialogAction
             onClick={mode === "install" ? onInstall : onSearch}
-            className="h-9 rounded-[9px] px-3.5 text-fs-body"
+            className="h-9 px-3.5 text-fs-body"
           >
             <Icon
               name={mode === "install" ? "download" : "search"}
@@ -163,7 +163,7 @@ export function TopActions() {
             onClick={openStatus}
             disabled={downloading || searching}
             className={cn(
-              "group flex h-8 items-center gap-1.5 rounded-lg px-2 text-fs-secondary font-medium whitespace-nowrap outline-none transition-colors",
+              "group flex h-8 items-center gap-1.5 rounded-full px-2.5 text-fs-secondary font-medium whitespace-nowrap outline-none transition-colors",
               "focus-visible:ring-2 focus-visible:ring-ring",
               downloading || searching
                 ? "cursor-default"

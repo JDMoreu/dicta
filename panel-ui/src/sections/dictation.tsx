@@ -222,10 +222,10 @@ function WaitField() {
   }
 
   const stepBtn =
-    "grid size-[26px] place-items-center rounded-[7px] text-text-2 outline-none transition-colors duration-(--t-micro) hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
+    "grid size-[26px] place-items-center rounded-full text-text-2 outline-none transition-colors duration-(--t-micro) hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
 
   return (
-    <div className="flex h-8 items-center gap-0.5 rounded-[10px] bg-secondary px-[3px] ring-1 ring-border/80">
+    <div className="flex h-8 items-center gap-0.5 rounded-lg bg-secondary px-[3px] ring-1 ring-border/80">
       <button
         type="button"
         className={stepBtn}
@@ -497,7 +497,7 @@ function MicTest() {
         }
         title={phase === "listening" ? t("ui.testStop") : undefined}
         className={cn(
-          "group/test relative inline-grid h-8 items-center overflow-hidden rounded-[10px] bg-card px-3 text-fs-body font-semibold text-foreground shadow-[0_1px_2px_rgba(0,0,0,.05)] ring-1 ring-input outline-none",
+          "group/test relative inline-grid h-8 items-center overflow-hidden rounded-lg bg-card px-3 text-fs-body font-semibold text-foreground shadow-[0_1px_2px_rgba(0,0,0,.05)] ring-1 ring-input outline-none",
           "transition-[background-color,box-shadow,scale] duration-(--t-fast) ease-(--ease-out) hover:bg-accent/70 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-ring",
           phase === "listening" && "ring-primary/40 dark:ring-primary/45",
         )}
@@ -549,7 +549,7 @@ function MicTest() {
           onClick={listen}
           aria-label={t(playing ? "ui.testListenStop" : "ui.testListen")}
           title={t(playing ? "ui.testListenStop" : "ui.testListen")}
-          className="inline-flex h-8 items-center gap-1.5 rounded-[10px] px-2.5 text-fs-secondary font-medium text-text-2 outline-none transition-colors duration-(--t-micro) animate-in fade-in-0 hover:bg-accent/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-fs-secondary font-medium text-text-2 outline-none transition-colors duration-(--t-micro) animate-in fade-in-0 hover:bg-accent/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Icon name={playing ? "pause" : "play"} size={12} />
           {t("ui.testListen")}

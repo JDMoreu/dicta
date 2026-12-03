@@ -82,13 +82,13 @@ export function DictionarySection() {
                 }}
                 placeholder={t("ui.dictPlaceholder")}
                 aria-label={t("ui.dictTerms")}
-                className="min-h-9 resize-none rounded-[9px] border-0 bg-secondary px-3 py-2 text-fs-body leading-5 shadow-none ring-1 ring-border/70 focus-visible:ring-2 focus-visible:ring-ring"
+                className="min-h-9 resize-none rounded-lg border-0 bg-secondary px-3 py-2 text-fs-body leading-5 shadow-none ring-1 ring-border/70 focus-visible:ring-2 focus-visible:ring-ring"
               />
               <Button
                 type="button"
                 size="icon-sm"
                 variant="secondary"
-                className="size-9 shrink-0 rounded-[9px] ring-1 ring-border/70"
+                className="size-9 shrink-0 ring-1 ring-border/70"
                 aria-label={t("ui.dictAdd")}
                 onClick={add}
               >

@@ -304,7 +304,7 @@ export function ShortcutsSection() {
                     <Keycaps spec={spec} empty="—" locale={locale} />
                     <span
                       aria-hidden
-                      className="grid size-8 place-items-center rounded-lg bg-secondary text-secondary-foreground transition-colors group-hover:bg-secondary/80"
+                      className="grid size-8 place-items-center rounded-full bg-secondary text-secondary-foreground transition-colors group-hover:bg-secondary/80"
                     >
                       <Icon name="keyboard" size={14} />
                     </span>
@@ -409,7 +409,7 @@ export function ShortcutsSection() {
                       type="button"
                       variant="ghost"
                       size="icon-sm"
-                      className="ml-auto size-8 rounded-lg text-text-3"
+                      className="ml-auto size-8 text-text-3"
                       aria-label={t("ui.cancel")}
                       title={t("ui.cancel")}
                       onClick={close}

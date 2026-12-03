@@ -331,7 +331,6 @@ function LiveCard() {
             type="button"
             variant="secondary"
             size="icon-sm"
-            className="rounded-lg"
             aria-label={t(paused ? "ui.resume" : "ui.pause")}
             title={t(paused ? "ui.resume" : "ui.pause")}
             disabled={!!busy}
@@ -342,8 +341,8 @@ function LiveCard() {
           <Button
             type="button"
             variant="default"
-            size="sm"
-            className="rounded-lg px-3 text-fs-body"
+            size="icon-sm"
+            aria-label={t("ui.meetSave")}
             title={t("ui.meetSave")}
             disabled={!!busy}
             onClick={() => void stop()}
@@ -353,13 +352,12 @@ function LiveCard() {
             ) : (
               <Icon name="stop" size={13} />
             )}
-            {t("ui.meetSave")}
           </Button>
           <Button
             type="button"
             variant={cancelArmed ? "destructive" : "secondary"}
             size={cancelArmed ? "sm" : "icon-sm"}
-            className={cn("rounded-lg", cancelArmed && "text-fs-body")}
+            className={cn(cancelArmed && "text-fs-body")}
             aria-label={t(cancelArmed ? "ui.confirmCancel" : "ui.meetCancel")}
             title={t(cancelArmed ? "ui.confirmCancel" : "ui.meetCancel")}
             disabled={!!busy}
@@ -471,7 +469,7 @@ function DoneCard({ onClose }: { onClose: () => void }) {
           type="button"
           variant="ghost"
           size="icon-sm"
-          className="size-8 rounded-lg text-text-3"
+          className="size-8 text-text-3"
           aria-label={t("ui.docClose")}
           title={t("ui.docClose")}
           onClick={() => {
@@ -644,10 +642,10 @@ function SavedMeeting({ onClose }: { onClose: () => void }) {
             {fileActions.renameErr ? <Status tone="err">{fileActions.renameErr}</Status> : null}
           </div>
           <div className="flex shrink-0 items-center gap-0.5">
-            <Button type="button" variant="ghost" size="icon-sm" className="size-8 rounded-lg text-text-2" aria-label={t("ui.docRename")} title={t("ui.docRename")} onClick={fileActions.startRename}>
+            <Button type="button" variant="ghost" size="icon-sm" className="size-8 text-text-2" aria-label={t("ui.docRename")} title={t("ui.docRename")} onClick={fileActions.startRename}>
               <Icon name="pencil" size={14} />
             </Button>
-            <Button type="button" variant={fileActions.armed ? "destructive" : "ghost"} size={fileActions.armed ? "sm" : "icon-sm"} className="h-8 rounded-lg" disabled={fileActions.busy} aria-label={t(fileActions.armed ? "ui.confirmDelete" : "ui.docDelete")} title={t(fileActions.armed ? "ui.confirmDelete" : "ui.docDelete")} onClick={fileActions.arm}>
+            <Button type="button" variant={fileActions.armed ? "destructive" : "ghost"} size={fileActions.armed ? "sm" : "icon-sm"} className="h-8" disabled={fileActions.busy} aria-label={t(fileActions.armed ? "ui.confirmDelete" : "ui.docDelete")} title={t(fileActions.armed ? "ui.confirmDelete" : "ui.docDelete")} onClick={fileActions.arm}>
               <Icon name="trash" size={14} />{fileActions.armed ? t("ui.confirmDelete") : null}
             </Button>
             <span className="sr-only" aria-live="polite">{fileActions.armed ? t("ui.confirmDelete") : ""}</span>
@@ -655,7 +653,7 @@ function SavedMeeting({ onClose }: { onClose: () => void }) {
               type="button"
               variant="ghost"
               size="icon-sm"
-              className="ml-1 size-8 rounded-lg text-text-3"
+              className="ml-1 size-8 text-text-3"
               aria-label={t("ui.docClose")}
               title={t("ui.docClose")}
               onClick={() => {
@@ -715,7 +713,7 @@ function SavedMeeting({ onClose }: { onClose: () => void }) {
               type="button"
               variant="ghost"
               size="sm"
-              className="-my-1 h-7 gap-1.5 rounded-md px-2 text-fs-secondary text-text-2"
+              className="-my-1 h-7 gap-1.5 px-2 text-fs-secondary text-text-2"
               onClick={() => {
                 setSection("audios")
                 window.setTimeout(

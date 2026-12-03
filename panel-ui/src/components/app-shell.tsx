@@ -34,7 +34,7 @@ function QuitButton() {
         onClick={() => setOpen(true)}
         aria-label={t("ui.quit")}
         title={t("ui.quit")}
-        className="grid size-[34px] place-items-center rounded-[9px] text-text-2 outline-none transition-colors duration-(--t-micro) hover:bg-accent/70 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
+        className="grid size-[34px] place-items-center rounded-full text-text-2 outline-none transition-colors duration-(--t-micro) hover:bg-accent/70 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
       >
         <Icon name="power" size={17} />
       </button>
@@ -52,12 +52,12 @@ function QuitButton() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="mt-4 flex-row justify-end gap-2">
-            <AlertDialogCancel variant="secondary" className="h-9 rounded-[9px] px-3.5 text-fs-body shadow-lift">
+            <AlertDialogCancel variant="secondary" className="h-9 px-3.5 text-fs-body shadow-lift">
               {t("ui.cancel")}
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={() => void send("quit")}
-              className="h-9 rounded-[9px] bg-destructive px-3.5 text-fs-body text-destructive-foreground hover:bg-destructive/90"
+              className="h-9 bg-destructive px-3.5 text-fs-body text-destructive-foreground hover:bg-destructive/90"
             >
               <Icon name="power" size={14} />
               {t("ui.quitConfirm")}
@@ -95,7 +95,7 @@ function Rail() {
             aria-label={label}
             title={label}
             className={cn(
-              "grid h-10 w-[42px] place-items-center rounded-[11px] outline-none transition-[color,background-color,scale] duration-(--t-micro) active:scale-[0.96]",
+              "grid h-10 w-[42px] place-items-center rounded-full outline-none transition-[color,background-color,scale] duration-(--t-micro) active:scale-[0.96]",
               "focus-visible:ring-2 focus-visible:ring-ring",
               active
                 ? "bg-card text-primary shadow-lift"
