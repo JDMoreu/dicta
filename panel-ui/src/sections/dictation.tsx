@@ -781,8 +781,9 @@ export function DictationSection() {
 
       {/* Una columna con poco lienzo; dos desde 880 px (cabe la fila con su
           selector sin partir palabras); tres desde 1400 px, para que las filas
-          no se estiren de lado a lado en pantallas anchas. */}
-      <div className="grid items-stretch gap-4 @min-[880px]:grid-cols-2 @min-[1400px]:grid-cols-3 @min-[1400px]:items-start">
+          no se estiren de lado a lado en pantallas anchas. Cada tarjeta mide
+          lo que su contenido: sin estirarse a la altura de la vecina. */}
+      <div className="grid items-start gap-4 @min-[880px]:grid-cols-2 @min-[1400px]:grid-cols-3">
         <SettingsGroup stacked title={t("ui.grpRecognition")}>
           <SettingsRow
             compact
